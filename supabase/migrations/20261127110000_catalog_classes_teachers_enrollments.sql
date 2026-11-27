@@ -205,3 +205,27 @@ grant update (status, ended_on, rule_kind, fee, session_rate, charge_no_show, pa
   on table public.enrollments to authenticated;
 
 revoke all on function public.assign_class_code() from public, anon, authenticated;
+
+-- Replaces a class's weekly slots in one transaction. Runs as the caller (security invoker), so the
+-- class_schedules RLS policies decide whether it is allowed.
+create function public.replace_class_schedule(p_class uuid, p_slots jsonb)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_center uuid;
+begin
+  select center_id into v_center from public.classes where id = p_class;
+  if v_center is null then
+    raise exception 'Class not found' using errcode = '42501';
+  end if;
+  delete from public.class_schedules where class_id = p_class;
+  insert into public.class_schedules (center_id, class_id, weekday, start_time, duration_minutes)
+  select v_center, p_class, (s ->> 'weekday')::smallint, (s ->> 'start')::time, coalesce((s ->> 'durationMinutes')::integer, 90)
+    from jsonb_array_elements(coalesce(p_slots, '[]'::jsonb)) as s;
+end;
+$$;
+revoke all on function public.replace_class_schedule(uuid, jsonb) from public, anon;
+grant execute on function public.replace_class_schedule(uuid, jsonb) to authenticated;

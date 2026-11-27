@@ -1,6 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo } from "react";
-import { GraduationCap, Phone, MapPin, BookOpen, Users, Info, Construction } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  GraduationCap,
+  Phone,
+  MapPin,
+  BookOpen,
+  Users,
+  Info,
+  Construction,
+  Pencil,
+  Plus,
+} from "lucide-react";
+import { TeacherDialog } from "@/components/app/teacher-dialog";
+import { useCenter } from "@/lib/center-context";
 import {
   PageHeader,
   Pill,
@@ -53,7 +65,10 @@ const modelLabel: Record<CompensationModel["type"], string> = {
 
 function Page() {
   const { t, lang } = useI18n();
-  const { teachers, classes, students, branch } = useLedger();
+  const { teachers, classes, students, branch, persistedCatalog, catalogData } = useLedger();
+  const { canManageCatalog } = useCenter();
+  const [dialog, setDialog] = useState<{ id?: string } | null>(null);
+  const canEdit = persistedCatalog && canManageCatalog;
   const scoped = teachers.filter((x) => branch === "all" || x.branch === branch);
   const activeByClass = useMemo(() => {
     const m = new Map<string, number>();
@@ -74,19 +89,29 @@ function Page() {
           n: fmtNum(scoped.length, lang),
           s: fmtNum(subjects, lang),
         })}
+        actions={
+          canEdit && (
+            <Button onClick={() => setDialog({})}>
+              <Plus />
+              {t("Add teacher")}
+            </Button>
+          )
+        }
       />
 
-      <div className="mb-5 flex items-start gap-3 rounded-xl border bg-muted/60 px-4 py-3 text-sm">
-        <Construction className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <div>
-          <div className="font-medium">{t("Teacher management is next in line")}</div>
-          <p className="mt-0.5 text-ui text-muted-foreground">
-            {t(
-              "This roster is read-only and comes from the class catalog. Adding teachers, payout settlement and payslips are not built yet. Accrued payables appear on Finance.",
-            )}
-          </p>
+      {!persistedCatalog && (
+        <div className="mb-5 flex items-start gap-3 rounded-xl border bg-muted/60 px-4 py-3 text-sm">
+          <Construction className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <div>
+            <div className="font-medium">{t("Teacher management is next in line")}</div>
+            <p className="mt-0.5 text-ui text-muted-foreground">
+              {t(
+                "This roster is read-only and comes from the class catalog. Adding teachers, payout settlement and payslips are not built yet. Accrued payables appear on Finance.",
+              )}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <MiniStat
@@ -147,6 +172,17 @@ function Page() {
                         </span>
                       </div>
                     </div>
+                    {canEdit && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 shrink-0"
+                        aria-label={`${t("Edit teacher")} · ${x.name}`}
+                        onClick={() => setDialog({ id: x.id })}
+                      >
+                        <Pencil />
+                      </Button>
+                    )}
                     <Button variant="ghost" size="icon" className="size-8 shrink-0" asChild>
                       <a
                         href={`tel:${x.phone}`}
@@ -205,6 +241,16 @@ function Page() {
             );
           })}
         </div>
+      )}
+      {dialog && (
+        <TeacherDialog
+          key={dialog.id ?? "new"}
+          open
+          onOpenChange={(o) => !o && setDialog(null)}
+          initial={
+            dialog.id ? catalogData?.rows.teachers.find((r) => r.id === dialog.id) : undefined
+          }
+        />
       )}
     </div>
   );

@@ -66,6 +66,66 @@ export type StudentUpdateRow = Partial<
   >
 >;
 
+export type RuleKind = "monthly" | "per_session" | "package";
+export type PayModel = "monthly" | "per_session" | "per_student" | "percentage";
+/** Billing-rule columns shared by classes (required) and enrollments (all null = use the class rule). */
+export type RuleColumns = {
+  rule_kind: RuleKind | null;
+  fee: number | null;
+  session_rate: number | null;
+  charge_no_show: boolean | null;
+  package_sessions: number | null;
+  package_price: number | null;
+  count_no_show: boolean | null;
+};
+export type TeacherRow = {
+  id: string;
+  center_id: string;
+  branch_id: string | null;
+  name: string;
+  subject: string;
+  phone: string | null;
+  pay_model: PayModel;
+  pay_amount: number | null;
+  pay_percent: number | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type ClassRow = RuleColumns & {
+  id: string;
+  center_id: string;
+  branch_id: string;
+  teacher_id: string | null;
+  class_code: string;
+  name: string;
+  kind: "Tutoring" | "Language course";
+  capacity: number;
+  rule_kind: RuleKind;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type ScheduleRow = {
+  id: string;
+  center_id: string;
+  class_id: string;
+  weekday: number;
+  start_time: string;
+  duration_minutes: number;
+};
+export type EnrollmentRow = RuleColumns & {
+  id: string;
+  center_id: string;
+  student_id: string;
+  class_id: string;
+  status: "active" | "ended";
+  started_on: string;
+  ended_on: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -77,12 +137,24 @@ export type Database = {
         { role?: MembershipRole }
       >;
       students: Table<StudentRow, StudentInsertRow, StudentUpdateRow>;
+      teachers: Table<TeacherRow, Partial<TeacherRow>, Partial<TeacherRow>>;
+      classes: Table<ClassRow, Partial<ClassRow>, Partial<ClassRow>>;
+      class_schedules: Table<ScheduleRow, Partial<ScheduleRow>, Partial<ScheduleRow>>;
+      enrollments: Table<EnrollmentRow, Partial<EnrollmentRow>, Partial<EnrollmentRow>>;
     };
     Views: Record<never, never>;
     Functions: {
       create_center: { Args: { p_name: string; p_branches: string[] }; Returns: string };
       is_center_member: { Args: { p_center: string }; Returns: boolean };
       has_center_role: { Args: { p_center: string; p_roles: string[] }; Returns: boolean };
+      cairo_today: { Args: Record<string, never>; Returns: string };
+      replace_class_schedule: {
+        Args: {
+          p_class: string;
+          p_slots: { weekday: number; start: string; durationMinutes?: number }[];
+        };
+        Returns: undefined;
+      };
     };
     Enums: Record<never, never>;
     CompositeTypes: Record<never, never>;

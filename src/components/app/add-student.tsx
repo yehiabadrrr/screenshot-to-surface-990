@@ -30,6 +30,7 @@ import { ruleKindLabel, ruleSummary } from "@/lib/l10n";
 import { contactErrors } from "@/lib/student-display";
 import { useCenter } from "@/lib/center-context";
 import { useCreateStudent, errorMessage } from "@/lib/students/queries";
+import { useEnrollmentActions } from "@/lib/catalog/queries";
 import { useDemoMode } from "@/lib/demo-mode";
 
 export const GRADES = ["Thanaweya 3", "Thanaweya 2", "Thanaweya 1", "Prep 3", "Adult"];
@@ -38,9 +39,10 @@ export function AddStudent({
   variant,
 }: { className?: string; variant?: "default" | "outline" | "secondary" | "ghost" } = {}) {
   const { t, lang } = useI18n();
-  const { setEnrollmentRule, classRule, classes } = useLedger();
+  const { setEnrollmentRule, classRule, classes, persistedCatalog } = useLedger();
   const { center, branches } = useCenter();
   const create = useCreateStudent();
+  const enrollment = useEnrollmentActions(center.id);
   const publicDemo = useDemoMode();
   const mobile = useIsMobile();
   const navigate = useNavigate();
@@ -111,17 +113,30 @@ export function AddStudent({
         name: name.trim(),
         phone,
         grade,
-        classCodes: picked,
+        // Customer centers enroll through the enrollments table (below), never class_codes.
+        classCodes: persistedCatalog ? [] : picked,
         ...(guardian.trim() ? { guardianName: guardian.trim() } : {}),
         ...(guardianPhone ? { guardianPhone } : {}),
       });
-      // Per-student billing rules are still in-memory demo data; attach them to the new student code.
-      for (const [cid, rule] of Object.entries(own)) setEnrollmentRule(row.student_code, cid, rule);
+      if (persistedCatalog) {
+        try {
+          for (const cid of picked)
+            await enrollment.enroll(row.student_code, cid, own[cid] ?? null);
+        } catch (err) {
+          toast.error(t(errorMessage(err, "Could not enroll the student.")));
+        }
+      } else {
+        // Demo Center: per-student rules stay in memory with the sample catalog.
+        for (const [cid, rule] of Object.entries(own))
+          await setEnrollmentRule(row.student_code, cid, rule);
+      }
       toast.success(t("{name} saved as {id}", { name: row.name, id: row.student_code }), {
         description: t(
           publicDemo
             ? "Kept in this sample center until you refresh."
-            : "Student record saved. Billing rules and payments remain demo data.",
+            : persistedCatalog
+              ? "Student and enrollments saved. Payments are still demo data."
+              : "Student record saved. Billing rules and payments remain demo data.",
         ),
       });
       setOpen(false);
@@ -365,7 +380,9 @@ export function AddStudent({
   const description = t(
     publicDemo
       ? "This sample center keeps the student until you refresh. Classes, billing rules and payments are demo data."
-      : "The student is saved to your center. Classes, billing rules and payments are still demo data in this phase.",
+      : persistedCatalog
+        ? "The student, their classes and billing rules are saved to your center. Payments and attendance are still demo data in this phase."
+        : "The student is saved to your center. Classes, billing rules and payments are still demo data in this phase.",
   );
   const wrap = (children: ReactNode) => (
     <div className="mx-auto w-full max-w-2xl space-y-5">{children}</div>

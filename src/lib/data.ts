@@ -70,7 +70,7 @@ export interface Teacher {
   name: string;
   subject: string;
   phone: string;
-  branch: Branch;
+  branch: string;
   model: CompensationModel;
   sessions: number;
   attending: number;
@@ -114,7 +114,7 @@ export interface ClassItem {
   name: string;
   kind: "Tutoring" | "Language course";
   teacherId: string;
-  branch: Branch;
+  branch: string;
   days: string;
   time: string;
   capacity: number;

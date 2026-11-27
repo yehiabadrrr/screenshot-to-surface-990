@@ -20,6 +20,8 @@ import {
   LOCAL_DEMO_USER,
 } from "@/lib/demo-mode";
 import { createLocalStudents, StudentSourceProvider } from "@/lib/students/source";
+import { useCatalogActions, useCatalogRows } from "@/lib/catalog/queries";
+import { buildCatalog } from "@/lib/catalog/model";
 import { useI18n } from "@/lib/i18n";
 
 /**
@@ -118,16 +120,36 @@ function SignedInConsole() {
   );
 }
 
-/** Loads the active center's persistent students, then mounts the (still demo) ledger around them. */
+/**
+ * Loads the active center's persistent students and, for customer centers, its persisted catalog (classes,
+ * teachers, enrollments), then mounts the ledger around them. The Demo Center uses the sample catalog.
+ */
 function CenterWorkspace() {
   const { center, branches, user, role } = useCenter();
   const { t } = useI18n();
   const q = useAllStudents(center.id);
+  const cat = useCatalogRows(center.id, !center.is_demo && !isDemoMode());
+  const catalogActions = useCatalogActions(center.id);
+  const catalog = useMemo(
+    () => (cat.data && q.data ? buildCatalog(cat.data, branches, q.data) : undefined),
+    [cat.data, q.data, branches],
+  );
   const students = useMemo(() => {
     const names = new Map(branches.map((b) => [b.id, b.name]));
-    return (q.data ?? []).map((row) => toStudent(row, (id) => names.get(id) ?? "—"));
-  }, [q.data, branches]);
-  if (q.isPending) return <ConsoleSplash label={t("Loading students…")} />;
+    return (q.data ?? []).map((row) => {
+      const st = toStudent(row, (id) => names.get(id) ?? "—");
+      // Customer centers: classes come from active enrollments, never from class_codes.
+      return catalog ? { ...st, classIds: catalog.classCodesByStudent.get(row.id) ?? [] } : st;
+    });
+  }, [q.data, branches, catalog]);
+  if (q.isPending || cat.isLoading) return <ConsoleSplash label={t("Loading students…")} />;
+  if (cat.isError)
+    return (
+      <ConsoleError
+        message={errorMessage(cat.error, "Could not load classes and teachers.")}
+        retry={() => void cat.refetch()}
+      />
+    );
   if (q.isError)
     return (
       <ConsoleError
@@ -141,6 +163,8 @@ function CenterWorkspace() {
       students={students}
       demo={center.is_demo}
       currentUser={{ name: user.name, role: roleLabel[role] }}
+      catalog={catalog}
+      catalogActions={catalogActions}
     >
       <AppShell>
         <Outlet />
