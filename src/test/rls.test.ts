@@ -28,7 +28,7 @@ let db: PGlite;
 /** Stand-in for Supabase: auth.users, auth.uid() from the request JWT claims, and the API roles. */
 const AUTH_SHIM = `
   create schema auth;
-  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
+  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb);
   create function auth.uid() returns uuid language sql stable as $$
     select nullif(coalesce(
       current_setting('request.jwt.claim.sub', true),
