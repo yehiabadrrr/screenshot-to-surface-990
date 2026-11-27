@@ -525,3 +525,55 @@ describe("memberships and invitations", () => {
     ).rejects.toThrow(/Too many centers/);
   });
 });
+
+describe("catalog: teachers, classes, schedules, enrollments", () => {
+  let teacherA = "", classA = "", teacherB = "", classB = "";
+  it("owners create teachers and classes; class codes are assigned per center", async () => {
+    await as(U.a);
+    teacherA = (await rows<{ id: string }>("insert into public.teachers (center_id, branch_id, name, subject, pay_model, pay_percent) values ($1, $2, 'Mona Teacher', 'Chemistry', 'percentage', 40) returning id", [centerA, branchA]))[0]!.id;
+    const c = await rows<{ id: string; class_code: string }>("insert into public.classes (center_id, branch_id, teacher_id, name, rule_kind, fee) values ($1, $2, $3, 'Chemistry · Thanaweya 3', 'monthly', 450) returning id, class_code", [centerA, branchA, teacherA]);
+    classA = c[0]!.id;
+    expect(c[0]!.class_code).toBe("C-101");
+    await db.query("insert into public.class_schedules (center_id, class_id, weekday, start_time) values ($1, $2, 6, '16:30'), ($1, $2, 2, '16:30')", [centerA, classA]);
+    await as(U.b);
+    teacherB = (await rows<{ id: string }>("insert into public.teachers (center_id, name, pay_model, pay_amount) values ($1, 'Bob Teacher', 'monthly', 9000) returning id", [centerB]))[0]!.id;
+    const cb = await rows<{ id: string; class_code: string }>("insert into public.classes (center_id, branch_id, name, rule_kind, session_rate) values ($1, $2, 'Math', 'per_session', 80) returning id, class_code", [centerB, branchB]);
+    classB = cb[0]!.id;
+    expect(cb[0]!.class_code).toBe("C-101");
+  });
+  it("other centers see nothing and cannot reference across centers", async () => {
+    await as(U.b);
+    expect(await rows("select id from public.classes where center_id = $1", [centerA])).toEqual([]);
+    expect(await rows("select id from public.teachers where id = $1", [teacherA])).toEqual([]);
+    expect(await rows("select id from public.class_schedules where class_id = $1", [classA])).toEqual([]);
+    await as(U.a);
+    await expect(db.query("insert into public.classes (center_id, branch_id, teacher_id, name, rule_kind, fee) values ($1, $2, $3, 'Mixed', 'monthly', 100)", [centerA, branchA, teacherB])).rejects.toThrow(/foreign key/);
+    await expect(db.query("insert into public.enrollments (center_id, student_id, class_id) values ($1, $2, $3)", [centerA, studentB, classA])).rejects.toThrow(/foreign key/);
+    await expect(db.query("insert into public.enrollments (center_id, student_id, class_id) values ($1, $2, $3)", [centerA, studentA, classB])).rejects.toThrow(/foreign key/);
+    await expect(db.query("insert into public.classes (center_id, branch_id, name, rule_kind, fee) values ($1, $2, 'Intruder', 'monthly', 100)", [centerB, branchB])).rejects.toThrow(/row-level security/);
+  });
+  it("front desk enrolls; teachers only read; one active enrollment per class; started_on is a Cairo date", async () => {
+    await as(U.frontDesk);
+    await expect(db.query("insert into public.classes (center_id, branch_id, name, rule_kind, fee) values ($1, $2, 'Desk Class', 'monthly', 100)", [centerA, branchA])).rejects.toThrow(/row-level security/);
+    const e = await rows<{ id: string; ok: boolean }>("insert into public.enrollments (center_id, student_id, class_id) values ($1, $2, $3) returning id, started_on = public.cairo_today() as ok", [centerA, studentA, classA]);
+    expect(e[0]!.ok).toBe(true);
+    await expect(db.query("insert into public.enrollments (center_id, student_id, class_id) values ($1, $2, $3)", [centerA, studentA, classA])).rejects.toThrow(/duplicate key/);
+    await as(U.teacher);
+    expect((await rows("select id from public.enrollments where class_id = $1", [classA])).length).toBe(1);
+    await expect(db.query("insert into public.enrollments (center_id, student_id, class_id) values ($1, $2, $3)", [centerA, studentA, classA])).rejects.toThrow(/row-level security/);
+    await as(U.frontDesk);
+    expect(await affected("update public.enrollments set status = 'ended', ended_on = public.cairo_today() where id = $1", [e[0]!.id])).toBe(1);
+    expect((await rows("insert into public.enrollments (center_id, student_id, class_id, rule_kind, session_rate, charge_no_show) values ($1, $2, $3, 'per_session', 70, true) returning id", [centerA, studentA, classA])).length).toBe(1);
+  });
+  it("rejects incomplete billing rules, moves between centers and hard deletes", async () => {
+    await as(U.a);
+    await expect(db.query("insert into public.classes (center_id, branch_id, name, rule_kind) values ($1, $2, 'No Rate', 'per_session')", [centerA, branchA])).rejects.toThrow(/check constraint/);
+    await expect(db.query("insert into public.classes (center_id, branch_id, name, rule_kind, package_sessions) values ($1, $2, 'Half Package', 'package', 8)", [centerA, branchA])).rejects.toThrow(/check constraint/);
+    await expect(db.query("update public.classes set center_id = $1 where id = $2", [centerB, classA])).rejects.toThrow(/permission denied/);
+    await expect(db.query("update public.classes set class_code = 'C-1' where id = $1", [classA])).rejects.toThrow(/permission denied/);
+    await expect(db.query("delete from public.classes where id = $1", [classA])).rejects.toThrow(/permission denied/);
+    await expect(db.query("delete from public.teachers where id = $1", [teacherA])).rejects.toThrow(/permission denied/);
+    await expect(db.query("delete from public.enrollments where class_id = $1", [classA])).rejects.toThrow(/permission denied/);
+    expect(await affected("update public.classes set active = false where id = $1", [classA])).toBe(1);
+  });
+});
