@@ -7,7 +7,9 @@ import type { MembershipRole } from "@/lib/supabase/types";
  *  owner, accountant   everything
  *  front_desk          students, classes, attendance, guardian messages; no overview or finance totals
  *                      (reports), no teachers or payouts. A shared front-desk device is always front_desk.
- *  assistant, teacher  attendance and their own classes (RLS returns only those)
+ *  teacher             attendance and their own classes (RLS returns only those)
+ *  assistant           attendance for their teacher's classes; class prices are hidden from them, so no
+ *                      Classes screen (they read the price-free class_directory / class_roster views)
  */
 export const CONSOLE_ROUTES = [
   "/overview",
@@ -26,7 +28,7 @@ const ACCESS: Record<MembershipRole, readonly ConsoleRoute[]> = {
   owner: CONSOLE_ROUTES,
   accountant: CONSOLE_ROUTES,
   front_desk: ["/students", "/classes", "/attendance", "/communications", "/settings"],
-  assistant: ["/attendance", "/classes", "/settings"],
+  assistant: ["/attendance", "/settings"],
   teacher: ["/attendance", "/classes", "/settings"],
 };
 

@@ -1,0 +1,65 @@
+# Auth settings for the Supabase TEST project (gtgzndksvkrorxrvvuko) only. Never push this file to production.
+# Only the properties declared here are changed; everything else on the project stays as it is.
+#
+#   $env:SUPABASE_TEST_OTP = '<the code from .env.test.local>'
+#   npx.cmd --yes supabase@2 config diff --workdir supabase/remote/test --project-ref gtgzndksvkrorxrvvuko
+#   npx.cmd --yes supabase@2 config push --workdir supabase/remote/test --project-ref gtgzndksvkrorxrvvuko
+#
+# Phone sign-in uses Supabase test numbers with one fixed code (SUPABASE_TEST_OTP, also a CI secret), so no
+# SMS is ever sent: the Twilio values below are placeholders that only satisfy "a provider is configured".
+# Real numbers cannot sign in by SMS on this project.
+project_id = "markazly-test"
+
+[auth]
+enable_signup = true
+# Shared front-desk devices sign in anonymously and are then paired with a center (claim_device).
+enable_anonymous_sign_ins = true
+
+# The live suite signs in 11 test users per run (CI runs on every push); the default 30 per 5 minutes per IP
+# is too tight for reruns. Test project only.
+[auth.rate_limit]
+sign_in_sign_ups = 200
+token_verifications = 200
+
+[auth.email]
+enable_signup = true
+otp_length = 6
+otp_expiry = 600
+
+# Email codes (VITE_AUTH_CHANNEL unset): on the free plan Supabase only allows custom email templates with your
+# own SMTP sender. Until one is set (Authentication -> Emails -> SMTP), the default email carries a sign-in link,
+# which the app also accepts. With SMTP set, uncomment these so the email shows the code as well.
+# [auth.email.template.magic_link]
+# subject = "كود الدخول لمركزلي"
+# content_path = "./supabase/email-code.html"
+#
+# [auth.email.template.confirmation]
+# subject = "كود الدخول لمركزلي"
+# content_path = "./supabase/email-code.html"
+
+[auth.sms]
+enable_signup = true
+enable_confirmations = false
+template = "كود مركزلي: {{ .Code }}"
+max_frequency = "5s"
+
+# Live RLS suite users (src/test/rls-live.test.ts): center A 2010000001xx, center B 2010000002xx.
+[auth.sms.test_otp]
+201000000101 = "env(SUPABASE_TEST_OTP)"
+201000000102 = "env(SUPABASE_TEST_OTP)"
+201000000103 = "env(SUPABASE_TEST_OTP)"
+201000000104 = "env(SUPABASE_TEST_OTP)"
+201000000105 = "env(SUPABASE_TEST_OTP)"
+201000000106 = "env(SUPABASE_TEST_OTP)"
+201000000201 = "env(SUPABASE_TEST_OTP)"
+201000000202 = "env(SUPABASE_TEST_OTP)"
+201000000203 = "env(SUPABASE_TEST_OTP)"
+201000000204 = "env(SUPABASE_TEST_OTP)"
+201000000205 = "env(SUPABASE_TEST_OTP)"
+201000000301 = "env(SUPABASE_TEST_OTP)"
+
+[auth.sms.twilio]
+enabled = true
+account_sid = "AC00000000000000000000000000000000"
+message_service_sid = "MG00000000000000000000000000000000"
+auth_token = "placeholder-no-sms-is-sent"

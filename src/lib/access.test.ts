@@ -14,10 +14,11 @@ describe("console access by role", () => {
     for (const r of ["/overview", "/finance", "/teachers", "/reports"])
       expect(canOpen("front_desk", r)).toBe(false);
   });
-  it("teachers and assistants: attendance and their classes only", () => {
+  it("teachers: attendance and their classes; assistants: attendance only (no prices)", () => {
+    expect(canOpen("teacher", "/classes")).toBe(true);
+    expect(canOpen("assistant", "/classes")).toBe(false);
     for (const role of ["teacher", "assistant"] as const) {
       expect(canOpen(role, "/attendance")).toBe(true);
-      expect(canOpen(role, "/classes")).toBe(true);
       for (const r of [
         "/overview",
         "/students",

@@ -102,8 +102,12 @@ export async function currentSession(): Promise<Session | null> {
 export type CodeTarget = { channel: "sms"; phone: string } | { channel: "email"; email: string };
 export const authChannel: AuthChannel = AUTH_CHANNEL;
 
-/** Sends a one-time sign-in code. `phone` is a normalized 01xxxxxxxxx number. Creates the account if new. */
-export async function sendCode(target: CodeTarget) {
+/**
+ * Sends a one-time sign-in code. `phone` is a normalized 01xxxxxxxxx number. Creates the account if new.
+ * Email: Supabase's default email (no custom SMTP yet) carries a sign-in link rather than the code; the link
+ * comes back to `returnTo` on this site and signs in just the same.
+ */
+export async function sendCode(target: CodeTarget, returnTo?: string) {
   const auth = getBrowserSupabase().auth;
   const { error } =
     target.channel === "sms"
@@ -111,7 +115,10 @@ export async function sendCode(target: CodeTarget) {
           phone: toE164(target.phone),
           options: { shouldCreateUser: true },
         })
-      : await auth.signInWithOtp({ email: target.email, options: { shouldCreateUser: true } });
+      : await auth.signInWithOtp({
+          email: target.email,
+          options: { shouldCreateUser: true, ...(returnTo ? { emailRedirectTo: returnTo } : {}) },
+        });
   return error;
 }
 

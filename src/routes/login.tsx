@@ -100,7 +100,10 @@ function SignIn() {
       next = { channel: "email", email };
     }
     setBusy(true);
-    const err = await sendCode(next);
+    const err = await sendCode(
+      next,
+      `${window.location.origin}/login?redirect=${encodeURIComponent(target)}`,
+    );
     setBusy(false);
     if (err) {
       setError(t(authErrorText(err)));
@@ -174,7 +177,7 @@ function SignIn() {
         subtitle={t(
           sentTo.channel === "sms"
             ? "We sent a code by SMS to {to}"
-            : "We sent a code by email to {to}",
+            : "We emailed {to}. Type the code, or open the link in the email on this device.",
           { to: sentTo.channel === "sms" ? sentTo.phone : sentTo.email },
         )}
         footer={

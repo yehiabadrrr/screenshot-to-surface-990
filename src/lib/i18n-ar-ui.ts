@@ -627,7 +627,8 @@ export const arUi: Record<string, string> = {
   "Send code": "ابعت الكود",
   "Enter the code": "اكتب الكود",
   "We sent a code by SMS to {to}": "بعتنالك كود في رسالة على {to}",
-  "We sent a code by email to {to}": "بعتنالك كود على إيميل {to}",
+  "We emailed {to}. Type the code, or open the link in the email on this device.":
+    "بعتنالك إيميل على {to}. اكتب الكود، أو افتح اللينك اللي في الإيميل من الجهاز ده.",
   Code: "الكود",
   "Checking…": "بنتأكد…",
   "Send a new code": "ابعت كود جديد",
