@@ -6,14 +6,22 @@ import {
   columnsFromRule,
   displayTime,
   ruleFromColumns,
+  withCurrentPay,
 } from "./model";
-import type { ClassRow, EnrollmentRow, ScheduleRow, TeacherRow } from "@/lib/supabase/types";
+import type {
+  ClassRow,
+  EnrollmentRow,
+  ScheduleRow,
+  TeacherPayRuleRow,
+  TeacherRow,
+} from "@/lib/supabase/types";
 
 const stamp = "2026-11-27T10:00:00Z";
 const teacher: TeacherRow = {
   id: "t1",
   center_id: "c",
   branch_id: "b1",
+  user_id: null,
   name: "Mona",
   subject: "Chemistry",
   phone: null,
@@ -31,6 +39,8 @@ const cls = (id: string, code: string, extra: Partial<ClassRow> = {}): ClassRow 
   teacher_id: "t1",
   class_code: code,
   name: `Class ${code}`,
+  subject: "",
+  grade: "",
   kind: "Tutoring",
   capacity: 30,
   rule_kind: "monthly",
@@ -153,5 +163,47 @@ describe("catalog model", () => {
     expect(displayTime("09:05:00")).toBe("9:05 AM");
     expect(displayTime("00:00:00")).toBe("12:00 AM");
     expect(displayTime("21:00:00")).toBe("9:00 PM");
+  });
+});
+
+describe("withCurrentPay", () => {
+  const rule = (
+    kind: TeacherPayRuleRow["kind"],
+    from: string,
+    amount: number | null,
+    percent: number | null,
+  ) =>
+    ({
+      id: from,
+      center_id: "c",
+      teacher_id: "t1",
+      kind,
+      amount,
+      percent,
+      effective_from: from,
+      created_at: stamp,
+    }) satisfies TeacherPayRuleRow;
+  const { pay_model: _m, pay_amount: _a, pay_percent: _p, ...row } = teacher;
+
+  it("uses the latest rule effective on or before today", () => {
+    const rules = [
+      rule("percentage", "2026-01-01", null, 40),
+      rule("per_present_student", "2026-11-01", 25, null),
+      rule("fixed_monthly", "2026-12-01", 9000, null),
+    ];
+    expect(withCurrentPay([row], rules, "2026-11-28")[0]).toMatchObject({
+      pay_model: "per_student",
+      pay_amount: 25,
+    });
+    expect(withCurrentPay([row], rules, "2026-12-01")[0]).toMatchObject({
+      pay_model: "monthly",
+      pay_amount: 9000,
+    });
+  });
+  it("a teacher without a rule gets 0% (no invented payout)", () => {
+    expect(withCurrentPay([row], [], "2026-11-28")[0]).toMatchObject({
+      pay_model: "percentage",
+      pay_percent: 0,
+    });
   });
 });

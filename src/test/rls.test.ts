@@ -283,9 +283,9 @@ describe("roles inside a center", () => {
       await affected("update public.students set status = 'Paused' where id = $1", [studentA]),
     ).toBe(1);
   });
-  it("a teacher can read students but not create or edit them", async () => {
+  it("a teacher without classes sees no students and cannot create or edit them", async () => {
     await as(U.teacher);
-    expect((await rows("select id from public.students")).length).toBeGreaterThanOrEqual(2);
+    expect(await rows("select id from public.students")).toEqual([]);
     await expect(
       db.query(
         "insert into public.students (center_id, branch_id, name, phone, grade) values ($1, $2, 'Teacher Added', '01212345678', 'Adult')",
@@ -306,7 +306,7 @@ describe("Demo Center", () => {
     ).toEqual([]);
     await asSuperuser();
     await db.query(
-      "insert into public.memberships (center_id, user_id, role) values ($1, $2, 'admin')",
+      "insert into public.memberships (center_id, user_id, role) values ($1, $2, 'owner')",
       [DEMO_CENTER_ID, U.a],
     );
     await as(U.a);
@@ -371,7 +371,7 @@ describe("memberships and invitations", () => {
     await as(U.a);
     await expect(
       db.query(
-        "insert into public.memberships (center_id, user_id, role) values ($1, $2, 'admin')",
+        "insert into public.memberships (center_id, user_id, role) values ($1, $2, 'accountant')",
         [centerA, U.invitee],
       ),
     ).rejects.toThrow(/permission denied/);
@@ -447,7 +447,7 @@ describe("memberships and invitations", () => {
       )[0]!.r,
     ).toBe(true);
   });
-  it("only owners and admins invite, admins cannot invite admins, and other centers see nothing", async () => {
+  it("only owners invite, accountants cannot, and other centers see nothing", async () => {
     await as(U.frontDesk);
     await expect(
       db.query("select public.invite_member($1, 'x@test.local', 'teacher')", [centerA]),
@@ -463,13 +463,14 @@ describe("memberships and invitations", () => {
     ).rejects.toThrow(/check constraint|violates/);
     await asSuperuser();
     await db.query(
-      "update public.memberships set role = 'admin' where center_id = $1 and user_id = $2",
+      "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
       [centerA, U.invitee],
     );
     await as(U.invitee);
     await expect(
-      db.query("select public.invite_member($1, 'admin2@test.local', 'admin')", [centerA]),
+      db.query("select public.invite_member($1, 'desk3@test.local', 'front_desk')", [centerA]),
     ).rejects.toThrow(/permission/);
+    await as(U.a);
     expect(
       await rows<{ t: string }>(
         "select public.invite_member($1, 'desk2@test.local', 'front_desk') as t",
@@ -487,7 +488,7 @@ describe("memberships and invitations", () => {
     ).rejects.toThrow(/at least one owner/);
     await expect(
       db.query(
-        "update public.memberships set role = 'admin' where center_id = $1 and user_id = $2",
+        "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
         [centerA, U.a],
       ),
     ).rejects.toThrow(/at least one owner/);
@@ -498,7 +499,7 @@ describe("memberships and invitations", () => {
     );
     expect(
       await affected(
-        "update public.memberships set role = 'admin' where center_id = $1 and user_id = $2",
+        "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
         [centerA, U.a],
       ),
     ).toBe(1);
@@ -511,7 +512,7 @@ describe("memberships and invitations", () => {
     ).toBe(1);
     expect(
       await affected(
-        "update public.memberships set role = 'admin' where center_id = $1 and user_id = $2",
+        "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
         [centerA, U.invitee],
       ),
     ).toBe(1);
@@ -535,7 +536,7 @@ describe("catalog: teachers, classes, schedules, enrollments", () => {
     await as(U.a);
     teacherA = (
       await rows<{ id: string }>(
-        "insert into public.teachers (center_id, branch_id, name, subject, pay_model, pay_percent) values ($1, $2, 'Mona Teacher', 'Chemistry', 'percentage', 40) returning id",
+        "insert into public.teachers (center_id, branch_id, name, subject) values ($1, $2, 'Mona Teacher', 'Chemistry') returning id",
         [centerA, branchA],
       )
     )[0]!.id;
@@ -552,7 +553,7 @@ describe("catalog: teachers, classes, schedules, enrollments", () => {
     await as(U.b);
     teacherB = (
       await rows<{ id: string }>(
-        "insert into public.teachers (center_id, name, pay_model, pay_amount) values ($1, 'Bob Teacher', 'monthly', 9000) returning id",
+        "insert into public.teachers (center_id, name) values ($1, 'Bob Teacher') returning id",
         [centerB],
       )
     )[0]!.id;
@@ -615,6 +616,9 @@ describe("catalog: teachers, classes, schedules, enrollments", () => {
         [centerA, studentA, classA],
       ),
     ).rejects.toThrow(/duplicate key/);
+    // Link the teacher account to the class's teacher: teachers see enrollments of their own classes only.
+    await as(U.a);
+    await db.query("update public.teachers set user_id = $1 where id = $2", [U.teacher, teacherA]);
     await as(U.teacher);
     expect(
       (await rows("select id from public.enrollments where class_id = $1", [classA])).length,

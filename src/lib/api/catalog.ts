@@ -8,7 +8,13 @@ import {
   saveClassInput,
   saveTeacherInput,
 } from "@/lib/catalog/schema";
-import { classColumnsFromRule, columnsFromRule, type CatalogRows } from "@/lib/catalog/model";
+import {
+  PAY_RULE_KIND,
+  classColumnsFromRule,
+  columnsFromRule,
+  withCurrentPay,
+  type CatalogRows,
+} from "@/lib/catalog/model";
 import { cairoToday } from "@/lib/business-date";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
@@ -16,7 +22,8 @@ import type {
   Database,
   EnrollmentRow,
   ScheduleRow,
-  TeacherRow,
+  TeacherPayRuleRow,
+  TeacherTableRow,
 } from "@/lib/supabase/types";
 
 /**
@@ -37,16 +44,21 @@ export const getCatalog = createServerFn({ method: "POST" })
   .validator((d: unknown) => centerScope.parse(d))
   .handler(async ({ data, context }): Promise<CatalogRows> => {
     const db = context.supabase;
-    const [t, c, s, e] = await Promise.all([
+    const [t, p, c, s, e] = await Promise.all([
       db.from("teachers").select("*").eq("center_id", data.centerId).order("name"),
+      db.from("teacher_pay_rules").select("*").eq("center_id", data.centerId),
       db.from("classes").select("*").eq("center_id", data.centerId).order("class_code"),
       db.from("class_schedules").select("*").eq("center_id", data.centerId),
       db.from("enrollments").select("*").eq("center_id", data.centerId).eq("status", "active"),
     ]);
-    const err = t.error ?? c.error ?? s.error ?? e.error;
+    const err = t.error ?? p.error ?? c.error ?? s.error ?? e.error;
     if (err) fail("Could not load classes and teachers.", err);
     return {
-      teachers: (t.data ?? []) as TeacherRow[],
+      teachers: withCurrentPay(
+        (t.data ?? []) as TeacherTableRow[],
+        (p.data ?? []) as TeacherPayRuleRow[],
+        cairoToday(),
+      ),
       classes: (c.data ?? []) as ClassRow[],
       schedules: (s.data ?? []) as ScheduleRow[],
       enrollments: (e.data ?? []) as EnrollmentRow[],
@@ -57,35 +69,68 @@ export const saveTeacher = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => saveTeacherInput.parse(d))
   .handler(async ({ data, context }): Promise<string> => {
+    const db = context.supabase;
     const values = {
       branch_id: data.branchId,
       name: data.name,
       subject: data.subject,
       phone: data.phone || null,
-      pay_model: data.model.type,
-      pay_amount: data.model.type === "percentage" ? null : data.model.amount,
-      pay_percent: data.model.type === "percentage" ? data.model.percent : null,
       active: data.active,
     };
-    if (data.teacherId) {
-      const { data: rows, error } = await context.supabase
+    let teacherId = data.teacherId;
+    if (teacherId) {
+      const { data: rows, error } = await db
         .from("teachers")
         .update(values)
         .eq("center_id", data.centerId)
-        .eq("id", data.teacherId)
+        .eq("id", teacherId)
         .select("id");
       if (error) fail("Could not save the teacher.", error);
       if (!rows?.length)
         fail("This teacher was not found, or you don't have permission to edit it.");
-      return data.teacherId;
+    } else {
+      const { data: row, error } = await db
+        .from("teachers")
+        .insert({ center_id: data.centerId, ...values })
+        .select("id")
+        .single();
+      if (error || !row) fail("Could not save the teacher.", error);
+      teacherId = row!.id;
     }
-    const { data: row, error } = await context.supabase
-      .from("teachers")
-      .insert({ center_id: data.centerId, ...values })
-      .select("id")
-      .single();
-    if (error || !row) fail("Could not save the teacher.", error);
-    return row!.id;
+    // Pay rules keep their history: a change starts a new rule today (or replaces today's).
+    const pay = {
+      kind: PAY_RULE_KIND[data.model.type],
+      amount: data.model.type === "percentage" ? null : data.model.amount,
+      percent: data.model.type === "percentage" ? data.model.percent : null,
+    };
+    const today = cairoToday();
+    const { data: rules, error: rulesErr } = await db
+      .from("teacher_pay_rules")
+      .select("*")
+      .eq("teacher_id", teacherId!)
+      .lte("effective_from", today)
+      .order("effective_from", { ascending: false })
+      .limit(1);
+    if (rulesErr) fail("The teacher was saved, but the pay rule could not be read.", rulesErr);
+    const current = (rules ?? [])[0] as TeacherPayRuleRow | undefined;
+    const same =
+      current &&
+      current.kind === pay.kind &&
+      Number(current.amount ?? -1) === Number(pay.amount ?? -1) &&
+      Number(current.percent ?? -1) === Number(pay.percent ?? -1);
+    if (!same) {
+      const { error: payErr } =
+        current?.effective_from === today
+          ? await db.from("teacher_pay_rules").update(pay).eq("id", current.id)
+          : await db.from("teacher_pay_rules").insert({
+              center_id: data.centerId,
+              teacher_id: teacherId!,
+              effective_from: today,
+              ...pay,
+            });
+      if (payErr) fail("The teacher was saved, but the pay rule could not be saved.", payErr);
+    }
+    return teacherId!;
   });
 
 export const saveClass = createServerFn({ method: "POST" })

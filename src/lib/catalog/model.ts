@@ -11,10 +11,14 @@ import type {
   BranchRow,
   ClassRow,
   EnrollmentRow,
+  PayModel,
+  PayRuleKind,
   RuleColumns,
   ScheduleRow,
   StudentRow,
+  TeacherPayRuleRow,
   TeacherRow,
+  TeacherTableRow,
 } from "@/lib/supabase/types";
 
 const num = (v: number | string | null | undefined) => (v == null ? 0 : Number(v));
@@ -195,4 +199,35 @@ export function buildCatalog(
     classByCode,
     schedulesByClass,
   };
+}
+
+/** App pay model → teacher_pay_rules.kind. */
+export const PAY_RULE_KIND: Record<PayModel, PayRuleKind> = {
+  monthly: "fixed_monthly",
+  per_session: "per_session",
+  per_student: "per_present_student",
+  percentage: "percentage",
+};
+const MODEL = Object.fromEntries(Object.entries(PAY_RULE_KIND).map(([m, k]) => [k, m])) as Record<
+  PayRuleKind,
+  PayModel
+>;
+
+/** Each teacher with the pay rule in force today (the latest effective on or before today). */
+export function withCurrentPay(
+  teachers: TeacherTableRow[],
+  rules: TeacherPayRuleRow[],
+  today: string,
+): TeacherRow[] {
+  return teachers.map((t) => {
+    const rule = rules
+      .filter((r) => r.teacher_id === t.id && r.effective_from <= today)
+      .sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0];
+    return {
+      ...t,
+      pay_model: rule ? MODEL[rule.kind] : "percentage",
+      pay_amount: rule?.amount ?? null,
+      pay_percent: rule ? rule.percent : 0,
+    };
+  });
 }

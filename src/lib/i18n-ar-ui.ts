@@ -515,6 +515,7 @@ export const arUi: Record<string, string> = {
   Admin: "مسؤول",
   Accountant: "محاسب",
   "Front desk": "الاستقبال",
+  Assistant: "مساعد",
   "Nothing to update.": "لا يوجد ما يُحدَّث.",
   "You don't have permission to do that.": "ليست لديك صلاحية لذلك.",
   "Could not load students.": "تعذّر تحميل الطلاب.",
