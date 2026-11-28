@@ -1,0 +1,166 @@
+# Production release runbook
+
+How a database change reaches production. Production is updated **by hand, by the owner, with the Supabase
+CLI**. Nothing automatic applies migrations: CI only uses throwaway databases, and merging to `main` only
+deploys app code through Lovable. That is why the order below matters: **database first, then merge.**
+
+| | Ref | Region | Used for |
+| --- | --- | --- | --- |
+| Production | `woyazulvvgxilsawkved` ("markezly") | eu-west-1 | Customer data. Never seeded. |
+| Test | `gtgzndksvkrorxrvvuko` ("screenshot-to-surface-990 test") | eu-central-1 | Every migration first; demo seed; live checks |
+
+Commands are for PowerShell on this machine. Use `npx.cmd`, not `npx` (script execution is disabled, so
+`npx.ps1` is blocked). Run them from the repository root.
+
+## 0. One-time safety settings
+
+Do these once; re-check them before each release.
+
+1. **Supabase GitHub integration off for production.** Supabase dashboard → production project → Project
+   Settings → Integrations → GitHub. It must be *not connected*, or connected with automatic production
+   deployment disabled. If it were on, merging to `main` could apply migrations without this runbook.
+2. **Protect `main` on GitHub.** Settings → Branches → Add branch protection rule for `main`: require a pull
+   request before merging, and require the status checks `check` and `database` to pass. Lovable deploys
+   `main`, so nothing should reach it without CI.
+3. **Never put production credentials in GitHub secrets.** CI only ever gets `SUPABASE_TEST_*` values.
+
+## 1. Before you start
+
+- The change is on a branch (for example `step-2-database`) and CI is green on its latest commit: both the
+  `check` job and the `database` job (real pgTAP on Supabase Postgres).
+- Nobody else is changing the production database. Lovable is not editing the same screens.
+- You know which migrations are pending. Compare `supabase/migrations/` with production's history (step 3.2).
+
+## 2. Test project
+
+```powershell
+git switch step-2-database
+npx.cmd --yes supabase@2 link --project-ref gtgzndksvkrorxrvvuko
+Get-Content supabase\.temp\project-ref      # must print gtgzndksvkrorxrvvuko
+npx.cmd --yes supabase@2 migration list --linked
+npx.cmd --yes supabase@2 db push --linked   # add --include-seed only on a fresh test project
+npx.cmd --yes supabase@2 migration list --linked   # local and remote columns must match
+```
+
+Then check, on the test project:
+
+- `npx.cmd --yes supabase@2 db query --linked "select count(*) from public.teachers"` and the same for
+  `classes` and `students`: the Demo Center has 12 teachers, 18 classes and 300 students.
+- Balances: the `student_balances` view must equal the app's calculation for all 300 demo students
+  (`src/test/demo-db-seed.test.ts` proves the same thing on PGlite; on a live project, compare the view's
+  `balance_piastres` per `student_code` with `balancesAsOf` from `src/lib/ledger.ts`).
+- The ledger refuses changes. Each statement must fail with error 42501 and change nothing:
+  ```powershell
+  npx.cmd --yes supabase@2 db query --linked "begin; update public.ledger_entries set note = 'x' where entry_code = 'TX-41000'; rollback;"
+  npx.cmd --yes supabase@2 db query --linked "begin; delete from public.ledger_entries where entry_code = 'TX-41000'; rollback;"
+  ```
+- When the test project has two confirmed test users and the `SUPABASE_TEST_*` values are set:
+  `npm run test:rls-live` passes.
+
+Stop here if anything fails. Fix it on the branch with a new migration, never by editing one that a project has
+already applied.
+
+## 3. Production database
+
+### 3.1 Back up
+
+Take a copy you can restore from before any migration:
+
+```powershell
+npx.cmd --yes supabase@2 link --project-ref woyazulvvgxilsawkved
+Get-Content supabase\.temp\project-ref      # must print woyazulvvgxilsawkved
+npx.cmd --yes supabase@2 db dump --linked -f backups\prod-schema-YYYYMMDD.sql
+npx.cmd --yes supabase@2 db dump --linked --data-only -f backups\prod-data-YYYYMMDD.sql
+```
+
+Keep `backups\` out of git (it holds customer data) and somewhere safe. On a paid plan, also check that the
+dashboard shows a recent daily backup (Database → Backups).
+
+### 3.2 Check what will run
+
+```powershell
+npx.cmd --yes supabase@2 migration list --linked
+```
+
+- Every migration already on production must also be in the repository. A remote-only migration means the
+  database was changed outside this workflow: stop and reconcile it first.
+- The pending ones must be exactly the ones that passed on the test project.
+
+### 3.3 Apply
+
+```powershell
+npx.cmd --yes supabase@2 db push --linked
+```
+
+- **Never** pass `--include-seed` to production. `supabase/seed.sql` is demo data for local, CI and test only.
+- The CLI lists the migrations and asks for confirmation. Read the list before answering.
+
+### 3.4 Verify
+
+```powershell
+npx.cmd --yes supabase@2 migration list --linked   # local and remote must match
+```
+
+Read-only checks:
+
+- The new tables exist: `select to_regclass('public.ledger_entries'), to_regclass('public.sessions')` returns
+  both names.
+- Customer data is intact: the number of `students` per center is the same as before the push.
+- Roles: `select role, count(*) from public.memberships group by role` shows no `admin`.
+- The ledger refuses changes: run the two `begin; … rollback;` statements from step 2 (they must fail).
+
+### 3.5 Relink to the test project
+
+```powershell
+npx.cmd --yes supabase@2 link --project-ref gtgzndksvkrorxrvvuko
+```
+
+The CLI should stay linked to the test project between releases, so a forgotten command never reaches
+production.
+
+## 4. Merge and deploy the app
+
+Only after step 3 succeeded:
+
+1. Open a pull request from the branch to `main`, wait for CI, then merge. Never force-push `main`.
+2. Lovable picks up `main` and deploys it. Wait for the deploy to finish.
+3. Smoke test the live site (`https://markezlycom.lovable.app`):
+   - signed in as the owner: Overview, Students, Classes and Teachers load without "Could not load…";
+   - creating a class and a teacher works;
+   - `/demo` opens without signing in.
+
+## 5. If something goes wrong
+
+- **A migration fails during `db push`:** the CLI stops at that file; earlier files stay applied. Do not edit
+  the failed file if any project applied it. Fix forward with a new migration, test it on the test project,
+  then push again.
+- **The app misbehaves after the merge:** revert the merge commit on `main` with `git revert` (a new commit, no
+  force push). The database changes stay; they are additive, and the previous app keeps working with them.
+- **Data is wrong:** fix forward with a migration. Money is never edited in place; corrections are reversal
+  entries. Restore from the backup only as a last resort, and only after deciding what happens to changes made
+  since it was taken.
+
+## Release log
+
+Record each production release here: date, migrations applied, who applied them, checks run.
+
+| Date | Migrations | By | Checks |
+| --- | --- | --- | --- |
+| | | | |
+
+### Next release: step 2 (database schema v2)
+
+Production is at `20261126150000`. Pending, in order:
+
+1. `20261127090000_customer_centers_no_sample_classes`: clears sample class codes from customer students.
+2. `20261127100000_membership_hardening`: invitations, last-owner rule, center creation limits.
+3. `20261128090000_roles_owner_accountant_assistant`: existing `admin` memberships become `owner`.
+4. `20261128100000_catalog_teachers_classes_enrollments`
+5. `20261128110000_sessions_attendance_guardians`: copies each student's guardian into `guardians`.
+6. `20261128120000_ledger_shifts_posting`
+7. `20261128130000_balances_collections_payables_views`
+
+No migration deletes customer rows. Items 1 and 3 change existing values as described. All seven passed on the
+test project on 28 November 2026 (Demo Center counts, balances to the piastre, ledger UPDATE/DELETE refused).
+After this release the app still keeps money and attendance in browser memory: the new ledger tables start empty
+until the console is wired to them.

@@ -30,3 +30,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Database dumps (docs/RELEASE.md): may contain customer data
+backups/
