@@ -20,6 +20,11 @@ import { pageHead } from "@/lib/head";
 import { initials } from "@/lib/center-config";
 import { useCenter, roleLabel } from "@/lib/center-context";
 import { cn } from "@/lib/utils";
+import { useDemoMode } from "@/lib/demo-mode";
+import { useDevice } from "@/components/app/device-gate";
+import { canInviteAssistant, canManageStaff, usesPin } from "@/lib/access";
+import { AssistantInviteSection, PinSection, StaffSection } from "@/components/app/staff-settings";
+import { KeyRound, Users } from "lucide-react";
 
 export const Route = createFileRoute("/_console/settings")({
   head: pageHead(
@@ -33,6 +38,15 @@ function Page() {
   const { t, lang, setLang } = useI18n();
   const { theme, setTheme } = useTheme();
   const { center, branchNames, user, role } = useCenter();
+  const publicDemo = useDemoMode();
+  const device = useDevice();
+  // Staff, invitations and PINs need a real signed-in account (not the public demo, not a shared device).
+  const personal = !publicDemo && !device && !center.is_demo;
+  const section = (icon: typeof Building2) => (title: string, hint: string, body: ReactNode) => (
+    <Section icon={icon} title={title} hint={hint}>
+      {body}
+    </Section>
+  );
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader subtitle={t("Read-only · demo data")} />
@@ -70,6 +84,12 @@ function Page() {
             </div>
           </div>
         </Section>
+
+        {personal && canManageStaff(role) && <StaffSection section={section(Users)} />}
+        {personal && canInviteAssistant(role) && (
+          <AssistantInviteSection section={section(Users)} />
+        )}
+        {personal && usesPin(role) && <PinSection section={section(KeyRound)} />}
 
         <Section
           icon={MapPin}

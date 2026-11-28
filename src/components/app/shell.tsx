@@ -61,6 +61,9 @@ import {
 } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { canOpen } from "@/lib/access";
+import type { MembershipRole } from "@/lib/supabase/types";
+import { DeviceBadge, useDevice } from "./device-gate";
 
 const nav = [
   { to: "/overview", label: "Overview", icon: LayoutDashboard, group: "Daily operations" },
@@ -74,9 +77,19 @@ const nav = [
   { to: "/settings", label: "Settings", icon: Settings, group: "System" },
 ] as const;
 const groups = ["Daily operations", "Back office", "System"] as const;
-const bottomNav = nav.filter((item) =>
-  ["/overview", "/students", "/attendance", "/finance"].includes(item.to),
-);
+/** Phone bottom bar: the first four screens the role may open, in this order, then "More". */
+const BOTTOM_ORDER = [
+  "/overview",
+  "/students",
+  "/attendance",
+  "/finance",
+  "/classes",
+  "/communications",
+];
+const bottomNavFor = (role: MembershipRole) =>
+  BOTTOM_ORDER.filter((to) => canOpen(role, to))
+    .slice(0, 4)
+    .map((to) => nav.find((item) => item.to === to)!);
 
 /** Header title and contextual subtitle per route. The page itself adds live context below. */
 const pageMeta: { match: (p: string) => boolean; title: string; subtitle: string }[] = [
@@ -225,49 +238,51 @@ function SidebarBody({ collapsed, onNav }: { collapsed: boolean; onNav?: () => v
         </div>
       )}
       <nav aria-label={t("Main navigation")} className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-        {groups.map((group, gi) => (
-          <div key={group} className={gi ? "mt-6" : undefined}>
-            {collapsed ? (
-              <div className="mx-auto mb-2 h-px w-6 bg-sidebar-border" />
-            ) : (
-              <div className="px-2.5 pb-2 text-xs text-sidebar-muted">{t(group)}</div>
-            )}
-            <ul className="space-y-0.5">
-              {nav
-                .filter((item) => item.group === group)
-                .map((item) => {
-                  const active = isActive(path, item.to);
-                  return (
-                    <li key={item.to}>
-                      <Link
-                        to={item.to}
-                        onClick={onNav}
-                        aria-current={active ? "page" : undefined}
-                        title={collapsed ? t(item.label) : undefined}
-                        className={cn(
-                          "group relative flex h-9 items-center gap-2.5 rounded-lg border border-transparent px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-                          active
-                            ? "border-sidebar-border bg-sidebar-primary font-medium text-sidebar-primary-foreground shadow-raised"
-                            : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                          collapsed && "justify-center px-0",
-                        )}
-                      >
-                        <item.icon
+        {groups
+          .filter((group) => nav.some((item) => item.group === group && canOpen(role, item.to)))
+          .map((group, gi) => (
+            <div key={group} className={gi ? "mt-6" : undefined}>
+              {collapsed ? (
+                <div className="mx-auto mb-2 h-px w-6 bg-sidebar-border" />
+              ) : (
+                <div className="px-2.5 pb-2 text-xs text-sidebar-muted">{t(group)}</div>
+              )}
+              <ul className="space-y-0.5">
+                {nav
+                  .filter((item) => item.group === group && canOpen(role, item.to))
+                  .map((item) => {
+                    const active = isActive(path, item.to);
+                    return (
+                      <li key={item.to}>
+                        <Link
+                          to={item.to}
+                          onClick={onNav}
+                          aria-current={active ? "page" : undefined}
+                          title={collapsed ? t(item.label) : undefined}
                           className={cn(
-                            "size-4 shrink-0",
+                            "group relative flex h-9 items-center gap-2.5 rounded-lg border border-transparent px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring",
                             active
-                              ? "text-brand"
-                              : "text-sidebar-muted group-hover:text-sidebar-accent-foreground",
+                              ? "border-sidebar-border bg-sidebar-primary font-medium text-sidebar-primary-foreground shadow-raised"
+                              : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                            collapsed && "justify-center px-0",
                           )}
-                        />
-                        {!collapsed && <span className="truncate">{t(item.label)}</span>}
-                      </Link>
-                    </li>
-                  );
-                })}
-            </ul>
-          </div>
-        ))}
+                        >
+                          <item.icon
+                            className={cn(
+                              "size-4 shrink-0",
+                              active
+                                ? "text-brand"
+                                : "text-sidebar-muted group-hover:text-sidebar-accent-foreground",
+                            )}
+                          />
+                          {!collapsed && <span className="truncate">{t(item.label)}</span>}
+                        </Link>
+                      </li>
+                    );
+                  })}
+              </ul>
+            </div>
+          ))}
       </nav>
       <div
         className={cn(
@@ -445,10 +460,16 @@ function UserMenu() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const publicDemo = useDemoMode();
+  const device = useDevice();
   const exit = useExitDemo();
   const leave = async () => {
     if (publicDemo) {
       exit("/");
+      return;
+    }
+    if (device) {
+      // A shared device stays signed in to the center; leaving means locking it for the next person.
+      await device.lock();
       return;
     }
     await signOut();
@@ -503,7 +524,7 @@ function UserMenu() {
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => void leave()}>
           <LogOut className="rtl:-scale-x-100" />
-          {t(publicDemo ? "Exit demo" : "Sign out")}
+          {t(publicDemo ? "Exit demo" : device ? "Lock (switch person)" : "Sign out")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -565,6 +586,8 @@ function PublicDemoBanner() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { demo } = useLedger();
+  const { role } = useCenter();
+  const bottomNav = bottomNavFor(role);
   const publicDemo = useDemoMode();
   const [userCollapsed, setCollapsed] = useState(false);
   const wide = useWideLayout();
@@ -668,6 +691,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {theme === "dark" ? <Sun /> : <Moon />}
               </Button>
               <Notifications />
+              <DeviceBadge />
               <div className="hidden h-6 w-px bg-border sm:block" />
               <UserMenu />
             </div>
@@ -698,7 +722,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
         <nav
           aria-label={t("Mobile navigation")}
-          className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-card/95 backdrop-blur md:hidden"
+          className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-30 grid border-t bg-card/95 backdrop-blur md:hidden"
+          style={{ gridTemplateColumns: `repeat(${bottomNav.length + 1}, minmax(0, 1fr))` }}
         >
           {bottomNav.map((item) => {
             const active = isActive(path, item.to);

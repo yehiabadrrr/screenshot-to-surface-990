@@ -398,16 +398,20 @@ describe("memberships and invitations", () => {
     );
     await as(U.invitee);
     expect(
-      (await rows<{ preview: { state: string; role: string } }>(
-        "select public.invitation_preview($1) as preview",
-        [token],
-      ))[0]!.preview,
+      (
+        await rows<{ preview: { state: string; role: string } }>(
+          "select public.invitation_preview($1) as preview",
+          [token],
+        )
+      )[0]!.preview,
     ).toMatchObject({ state: "open", role: "front_desk" });
     expect(
-      (await rows<{ r: { status: string; center_id: string } }>(
-        "select public.accept_invitation($1) as r",
-        [token],
-      ))[0]!.r,
+      (
+        await rows<{ r: { status: string; center_id: string } }>(
+          "select public.accept_invitation($1) as r",
+          [token],
+        )
+      )[0]!.r,
     ).toEqual({ status: "joined", center_id: centerA });
     expect(
       await rows("select role from public.memberships where center_id = $1 and user_id = $2", [

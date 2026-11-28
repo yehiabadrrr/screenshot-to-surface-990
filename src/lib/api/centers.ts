@@ -6,6 +6,8 @@ import { createCenterInput } from "@/lib/students/schema";
 export type MyCenter = {
   center: Pick<CenterRow, "id" | "name" | "is_demo">;
   role: MembershipRole;
+  /** Set when this sign-in is a shared front-desk device of the center. */
+  device?: { label: string } | undefined;
   branches: Pick<BranchRow, "id" | "name">[];
 };
 
@@ -16,7 +18,7 @@ export const getMyCenters = createServerFn({ method: "POST" })
     const { supabase, user } = context;
     const { data: memberships, error } = await supabase
       .from("memberships")
-      .select("center_id, role")
+      .select("center_id, role, is_device, device_label")
       .eq("user_id", user.id);
     if (error) throw new Error("Could not load your centers.");
     if (!memberships?.length) return [];
@@ -30,13 +32,17 @@ export const getMyCenters = createServerFn({ method: "POST" })
         .order("created_at"),
     ]);
     if (cErr || bErr) throw new Error("Could not load your centers.");
-    return (centers ?? []).map((c) => ({
-      center: c,
-      role: memberships.find((m) => m.center_id === c.id)!.role,
-      branches: (branches ?? [])
-        .filter((b) => b.center_id === c.id)
-        .map((b) => ({ id: b.id, name: b.name })),
-    }));
+    return (centers ?? []).map((c) => {
+      const m = memberships.find((x) => x.center_id === c.id)!;
+      return {
+        center: c,
+        role: m.role,
+        device: m.is_device ? { label: m.device_label ?? "" } : undefined,
+        branches: (branches ?? [])
+          .filter((b) => b.center_id === c.id)
+          .map((b) => ({ id: b.id, name: b.name })),
+      };
+    });
   });
 
 /** Creates a customer center (never a demo center) with the caller as owner. */

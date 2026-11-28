@@ -1,12 +1,20 @@
-import { createFileRoute, Navigate, Outlet, redirect } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import {
+  createFileRoute,
+  Navigate,
+  Outlet,
+  redirect,
+  useRouterState,
+} from "@tanstack/react-router";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { AppShell } from "@/components/app/shell";
 import { Logo } from "@/components/app/logo";
 import { Button } from "@/components/ui/button";
 import { LedgerProvider } from "@/lib/ledger-store";
-import { useAuth, currentSession, displayName } from "@/lib/auth";
+import { useAuth, currentSession, displayName, hasGivenName } from "@/lib/auth";
+import { DeviceGate } from "@/components/app/device-gate";
+import { canOpen, homeFor } from "@/lib/access";
 import { CenterProvider, useCenter, roleLabel } from "@/lib/center-context";
 import { getMyCenters } from "@/lib/api/centers";
 import { useAllStudents, errorMessage } from "@/lib/students/queries";
@@ -92,16 +100,18 @@ function DemoConsole() {
 }
 
 function SignedInConsole() {
-  const { status, user } = useAuth();
+  const { status, user, isDevice } = useAuth();
   const { t } = useI18n();
+  const here = useRouterState({ select: (s) => s.location.href });
   const centers = useQuery({
     queryKey: ["centers", user?.id],
     queryFn: () => getMyCenters(),
     enabled: status === "signedIn",
   });
-  if (status === "signedOut") return <Navigate to="/login" />;
+  if (status === "signedOut") return <Navigate to="/login" search={{ redirect: here }} />;
   if (status !== "signedIn" || !user || centers.isPending)
     return <ConsoleSplash label={t("Loading your center…")} />;
+  if (!isDevice && !hasGivenName(user)) return <Navigate to="/login" search={{ redirect: here }} />;
   if (centers.isError)
     return (
       <ConsoleError
@@ -109,15 +119,39 @@ function SignedInConsole() {
         retry={() => void centers.refetch()}
       />
     );
-  if (!centers.data.length) return <Navigate to="/onboarding" />;
+  if (!centers.data.length) return <Navigate to={isDevice ? "/device" : "/onboarding"} />;
+  const device = isDevice ? centers.data[0]! : undefined;
+  if (device?.device)
+    // A shared front-desk device: nothing opens until someone switches in with their PIN, and that person
+    // is the "user" every screen and every entry shows.
+    return (
+      <DeviceGate centerId={device.center.id} label={device.device.label}>
+        {(person) => (
+          <CenterProvider
+            centers={[device]}
+            user={{ id: person.user_id, email: "", name: person.name }}
+          >
+            <CenterWorkspace />
+          </CenterProvider>
+        )}
+      </DeviceGate>
+    );
   return (
     <CenterProvider
-      centers={centers.data}
+      centers={centers.data.filter((c) => !c.device)}
       user={{ id: user.id, email: user.email ?? "", name: displayName(user) }}
     >
       <CenterWorkspace />
     </CenterProvider>
   );
+}
+
+/** Screens follow the role (src/lib/access.ts, mirroring RLS): anything else goes to the role's home. */
+function RoleGuard({ children }: { children: ReactNode }) {
+  const { role } = useCenter();
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  if (!canOpen(role, path)) return <Navigate to={homeFor(role)} replace />;
+  return <>{children}</>;
 }
 
 /**
@@ -167,7 +201,9 @@ function CenterWorkspace() {
       catalogActions={catalogActions}
     >
       <AppShell>
-        <Outlet />
+        <RoleGuard>
+          <Outlet />
+        </RoleGuard>
       </AppShell>
     </LedgerProvider>
   );

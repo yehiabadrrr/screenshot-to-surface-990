@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { canOpen, homeFor, routeOf, usesPin, CONSOLE_ROUTES } from "./access";
+
+describe("console access by role", () => {
+  it("owners and accountants open every screen", () => {
+    for (const r of CONSOLE_ROUTES) {
+      expect(canOpen("owner", r)).toBe(true);
+      expect(canOpen("accountant", r)).toBe(true);
+    }
+  });
+  it("front desk: students, classes, attendance, messages; no reports, finance or teachers", () => {
+    expect(canOpen("front_desk", "/students/S-1001")).toBe(true);
+    expect(canOpen("front_desk", "/attendance")).toBe(true);
+    for (const r of ["/overview", "/finance", "/teachers", "/reports"])
+      expect(canOpen("front_desk", r)).toBe(false);
+  });
+  it("teachers and assistants: attendance and their classes only", () => {
+    for (const role of ["teacher", "assistant"] as const) {
+      expect(canOpen(role, "/attendance")).toBe(true);
+      expect(canOpen(role, "/classes")).toBe(true);
+      for (const r of [
+        "/overview",
+        "/students",
+        "/finance",
+        "/teachers",
+        "/reports",
+        "/communications",
+      ])
+        expect(canOpen(role, r)).toBe(false);
+    }
+  });
+  it("every role's home is a screen it can open", () => {
+    for (const role of ["owner", "accountant", "front_desk", "assistant", "teacher"] as const)
+      expect(canOpen(role, homeFor(role))).toBe(true);
+  });
+  it("maps nested paths and rejects unknown ones", () => {
+    expect(routeOf("/students/S-1")).toBe("/students");
+    expect(routeOf("/studentsx")).toBeNull();
+    expect(canOpen("owner", "/nowhere")).toBe(false);
+  });
+  it("only front-desk roles use a PIN", () => {
+    expect(usesPin("front_desk")).toBe(true);
+    expect(usesPin("owner")).toBe(true);
+    expect(usesPin("teacher")).toBe(false);
+    expect(usesPin("assistant")).toBe(false);
+  });
+});

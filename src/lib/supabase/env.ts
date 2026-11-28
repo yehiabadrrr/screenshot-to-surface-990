@@ -17,3 +17,11 @@ export function assertSupabaseConfigured() {
     );
   }
 }
+
+/**
+ * How staff receive their one-time sign-in code. "sms" needs an SMS provider in Supabase (Auth → Phone);
+ * until one is configured, leave VITE_AUTH_CHANNEL unset and codes go by email from the same screen.
+ */
+export type AuthChannel = "sms" | "email";
+export const AUTH_CHANNEL: AuthChannel =
+  (env["VITE_AUTH_CHANNEL"] ?? "").trim().toLowerCase() === "sms" ? "sms" : "email";

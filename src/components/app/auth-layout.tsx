@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import { useEffect, type ComponentProps, type ReactNode } from "react";
 import { Languages, ShieldCheck, Users, Wallet } from "lucide-react";
 import { Logo } from "./logo";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/lib/format";
 
-/** Two-column layout shared by sign-in, registration, password recovery and onboarding. */
+/** Two-column layout shared by sign-in, onboarding, invitations and device setup. */
 export function AuthLayout({
   title,
   subtitle,
@@ -21,7 +21,10 @@ export function AuthLayout({
   children: ReactNode;
   footer?: ReactNode | undefined;
 }) {
-  const { t, lang, setLang } = useI18n();
+  const { t, lang, setLang, preferArabic } = useI18n();
+  // Staff screens are Arabic first; English stays one tap away and is remembered once chosen.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => preferArabic(), []);
   return (
     <div className="grid min-h-screen bg-background lg:grid-cols-[1fr_1.05fr]">
       <div className="flex flex-col px-6 py-8 sm:px-12">
@@ -172,20 +175,21 @@ export function authErrorText(
   error: { code?: string | undefined; message?: string | undefined } | null | undefined,
 ): string {
   switch (error?.code) {
+    case "otp_expired":
     case "invalid_credentials":
-      return "Email or password is incorrect.";
-    case "email_not_confirmed":
-      return "Confirm your email first: open the link we sent you.";
-    case "user_already_exists":
-    case "email_exists":
-      return "An account with this email already exists. Sign in instead.";
-    case "weak_password":
-      return "Choose a stronger password (at least 8 characters).";
+      return "That code is wrong or has expired. Check it or send a new one.";
     case "over_email_send_rate_limit":
+    case "over_sms_send_rate_limit":
     case "over_request_rate_limit":
       return "Too many attempts. Wait a minute and try again.";
-    case "same_password":
-      return "Choose a password different from your current one.";
+    case "phone_provider_disabled":
+    case "sms_send_failed":
+      return "We could not send a text message. Try again in a minute.";
+    case "otp_disabled":
+    case "signup_disabled":
+      return "Sign-in by code is not turned on for this center yet.";
+    case "anonymous_provider_disabled":
+      return "Front-desk devices are not turned on for this deployment yet.";
     default:
       return error?.message ? "Something went wrong. Try again." : "";
   }

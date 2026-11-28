@@ -71,6 +71,8 @@ import {
   timeOfDay,
 } from "@/lib/l10n";
 import { pageHead } from "@/lib/head";
+import { useDemoMode } from "@/lib/demo-mode";
+import { useCenter } from "@/lib/center-context";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_console/attendance")({
@@ -115,6 +117,12 @@ function AttendancePage() {
   const L = useLedger();
   const { actor, setActor, entries, currentUser: CURRENT_USER, classes, teacherById } = L;
   const teacherActors = teacherActorsOf(L.teachers);
+  // The "Viewing as" preview exists only in the public demo. Signed-in teachers and assistants see their own
+  // classes because the database (RLS) returns only those.
+  const publicDemo = useDemoMode();
+  const { role } = useCenter();
+  const ownClasses =
+    actor.kind === "teacher" || (!publicDemo && (role === "teacher" || role === "assistant"));
   const teacherName = (id: string) => teacherById(id)?.name ?? "—";
   const visible =
     actor.kind === "teacher" ? classes.filter((c) => c.teacherId === actor.teacherId) : classes;
@@ -226,45 +234,47 @@ function AttendancePage() {
   return (
     <div className="mx-auto max-w-[90rem] pb-28 md:pb-6">
       <PageHeader
-        title={actor.kind === "teacher" ? t("My classes · attendance") : t("Attendance")}
+        title={ownClasses ? t("My classes · attendance") : t("Attendance")}
         subtitle={
-          actor.kind === "teacher"
+          ownClasses
             ? t("My classes · attendance")
             : t("Tap a status for each student. Unmarked students are never charged.")
         }
         actions={
-          <Select
-            value={actor.kind === "admin" ? "admin" : actor.teacherId}
-            onValueChange={(v) => {
-              if (v === "admin") setActor({ kind: "admin", name: CURRENT_USER.name });
-              else {
-                const next = teacherActors.find((a) => a.teacherId === v);
-                if (next) setActor(next);
-              }
-            }}
-            dir={lang === "ar" ? "rtl" : "ltr"}
-          >
-            <SelectTrigger
-              className="h-9 w-auto min-w-56 gap-2 bg-card"
-              aria-label={t("Viewing as")}
+          publicDemo && (
+            <Select
+              value={actor.kind === "admin" ? "admin" : actor.teacherId}
+              onValueChange={(v) => {
+                if (v === "admin") setActor({ kind: "admin", name: CURRENT_USER.name });
+                else {
+                  const next = teacherActors.find((a) => a.teacherId === v);
+                  if (next) setActor(next);
+                }
+              }}
+              dir={lang === "ar" ? "rtl" : "ltr"}
             >
-              <Eye className="size-4 text-muted-foreground" />
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="admin">
-                {t("Viewing as")}: {CURRENT_USER.name} ({t(CURRENT_USER.role)})
-              </SelectItem>
-              {teacherActors.map((a) => (
-                <SelectItem key={a.teacherId} value={a.teacherId}>
-                  {t("Viewing as")}: {a.name} ({t("Teacher")})
+              <SelectTrigger
+                className="h-9 w-auto min-w-56 gap-2 bg-card"
+                aria-label={t("Viewing as")}
+              >
+                <Eye className="size-4 text-muted-foreground" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="admin">
+                  {t("Viewing as")}: {CURRENT_USER.name} ({t(CURRENT_USER.role)})
                 </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+                {teacherActors.map((a) => (
+                  <SelectItem key={a.teacherId} value={a.teacherId}>
+                    {t("Viewing as")}: {a.name} ({t("Teacher")})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )
         }
       />
-      {actor.kind === "teacher" && (
+      {publicDemo && actor.kind === "teacher" && (
         <p className="-mt-3 mb-4 flex items-start gap-2 rounded-lg border bg-muted/60 px-3 py-2 text-xs text-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
           {t(
