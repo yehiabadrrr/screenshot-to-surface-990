@@ -15,7 +15,8 @@ export const SUPABASE_DIR = path.resolve(__dirname, "../../supabase");
 
 export const AUTH_SHIM = `
   create schema auth;
-  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb);
+  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb,
+    phone text unique, phone_confirmed_at timestamptz, is_anonymous boolean not null default false);
   create function auth.uid() returns uuid language sql stable as $$
     select nullif(coalesce(
       current_setting('request.jwt.claim.sub', true),
