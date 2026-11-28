@@ -36,8 +36,19 @@ import {
   type Student,
   type Teacher,
 } from "./data";
+import type { PersistedCatalog } from "./catalog/model";
 
 const EMPTY_CATALOG = { classes: [] as ClassItem[], teachers: [] as Teacher[] };
+
+/** Writes for a persisted catalog (see src/lib/catalog/queries.ts). Codes, not uuids. */
+export interface CatalogActions {
+  setClassRule: (classCode: string, rule: BillingRule) => Promise<void>;
+  setEnrollmentRule: (
+    studentCode: string,
+    classCode: string,
+    rule: BillingRule | null,
+  ) => Promise<void>;
+}
 
 /** The signed-in user, as recorded on ledger entries and attendance (Phase 1: real Supabase identity). */
 export type CurrentUser = { name: string; role: string };
@@ -78,8 +89,17 @@ interface Store {
     classId: string,
   ) => { rule: BillingRule; source: "class" | "enrollment" };
   classRule: (classId: string) => BillingRule;
-  setClassRule: (classId: string, rule: BillingRule) => void;
-  setEnrollmentRule: (studentId: string, classId: string, rule: BillingRule | null) => void;
+  /** Customer centers write through to Supabase; the Demo Center keeps the change in memory. */
+  setClassRule: (classId: string, rule: BillingRule) => Promise<void>;
+  setEnrollmentRule: (
+    studentId: string,
+    classId: string,
+    rule: BillingRule | null,
+  ) => Promise<void>;
+  /** True when the catalog is persisted (customer centers). */
+  persistedCatalog: boolean;
+  /** The persisted catalog rows (customer centers only), for edit dialogs. */
+  catalogData: PersistedCatalog | undefined;
   sellPackage: (studentId: string, classId: string) => LedgerEntry;
   // attendance
   actor: Actor;
@@ -104,30 +124,40 @@ export function LedgerProvider({
   students: loaded,
   demo,
   currentUser,
+  catalog: persisted,
+  catalogActions,
 }: {
   children: ReactNode;
   students: Student[];
   demo: boolean;
   currentUser: CurrentUser;
+  /** The center's persisted catalog (customer centers). */
+  catalog?: PersistedCatalog | undefined;
+  catalogActions?: CatalogActions | undefined;
 }) {
   const CURRENT_USER = currentUser;
   const [entries, setEntries] = useState<LedgerEntry[]>(() => (demo ? seedLedger : []));
   // The sample catalog (Nile Academy's classes and teachers) belongs to the Demo Center only.
-  const catalog = demo ? { classes: sampleClasses, teachers: sampleTeachers } : EMPTY_CATALOG;
+  const catalog = demo
+    ? { classes: sampleClasses, teachers: sampleTeachers }
+    : (persisted ?? EMPTY_CATALOG);
   const classes = catalog.classes;
-  const classById = (id: string) => (demo ? catalog.classes.find((c) => c.id === id) : undefined);
+  const classById = (id: string) => catalog.classes.find((c) => c.id === id);
   const requireClass = (id: string) => {
     const c = classById(id);
     if (!c) throw new Error("Unknown class");
     return c;
   };
   const teacherById = (id: string) => catalog.teachers.find((x) => x.id === id);
-  const [classRules, setClassRules] = useState<Record<string, BillingRule>>(() =>
+  const [demoClassRules, setClassRules] = useState<Record<string, BillingRule>>(() =>
     Object.fromEntries(catalog.classes.map((c) => [c.id, c.rule])),
   );
-  const [enrollmentRules, setEnrollmentRules] = useState<Record<string, BillingRule>>(() =>
+  const [demoEnrollmentRules, setEnrollmentRules] = useState<Record<string, BillingRule>>(() =>
     demo ? seedEnrollmentRules : {},
   );
+  // Customer centers read rules from the persisted catalog; the Demo Center from in-memory state.
+  const classRules = demo ? demoClassRules : (persisted?.classRules ?? {});
+  const enrollmentRules = demo ? demoEnrollmentRules : (persisted?.enrollmentRules ?? {});
   const [sessions, setSessions] = useState<Record<string, SessionRecord>>(() =>
     demo ? seedSessions : {},
   );
@@ -317,18 +347,26 @@ export function LedgerProvider({
     return entry;
   }, []);
 
-  const setEnrollmentRule = useCallback<Store["setEnrollmentRule"]>((studentId, classId, rule) => {
+  const setEnrollmentRule: Store["setEnrollmentRule"] = async (studentId, classId, rule) => {
+    if (!demo) {
+      if (!catalogActions) throw new Error("Saving is not available");
+      return catalogActions.setEnrollmentRule(studentId, classId, rule);
+    }
     const next = { ...ref.current.enrollmentRules };
     if (rule) next[enrollmentKey(studentId, classId)] = rule;
     else delete next[enrollmentKey(studentId, classId)];
     ref.current.enrollmentRules = next;
     setEnrollmentRules(next);
-  }, []);
-  const setClassRule = useCallback<Store["setClassRule"]>((classId, rule) => {
+  };
+  const setClassRule: Store["setClassRule"] = async (classId, rule) => {
+    if (!demo) {
+      if (!catalogActions) throw new Error("Saving is not available");
+      return catalogActions.setClassRule(classId, rule);
+    }
     const next = { ...ref.current.classRules, [classId]: rule };
     ref.current.classRules = next;
     setClassRules(next);
-  }, []);
+  };
 
   const studentMap = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
   const value: Store = {
@@ -355,6 +393,8 @@ export function LedgerProvider({
     classRule: (id) => classRules[id] ?? requireClass(id).rule,
     setClassRule,
     setEnrollmentRule,
+    persistedCatalog: !demo && !!persisted,
+    catalogData: demo ? undefined : persisted,
     sellPackage,
     actor,
     setActor,

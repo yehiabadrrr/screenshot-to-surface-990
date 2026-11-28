@@ -41,7 +41,7 @@ export const LOCAL_DEMO_CENTER_ID = "d3e00000-0000-4000-8000-0000000000aa";
 
 export const LOCAL_DEMO_CENTER: MyCenter = {
   center: { id: LOCAL_DEMO_CENTER_ID, name: DEMO_CENTER_NAME, is_demo: true },
-  role: "admin",
+  role: "owner",
   branches: Object.entries(DEMO_BRANCH_IDS).map(([name, id]) => ({ id, name })),
 };
 

@@ -10,7 +10,7 @@ export interface PayoutInputs {
   collectedTuition: number;
 }
 
-/** Teacher payable for a period, rounded to whole EGP. */
+/** Teacher payable for a period in integer piastres (amounts in piastres), rounded once, to the piastre. */
 export function teacherPayout(model: CompensationModel, i: PayoutInputs): number {
   switch (model.type) {
     case "monthly":

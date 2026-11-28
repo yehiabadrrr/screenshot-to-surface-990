@@ -8,6 +8,8 @@ export type CenterContextValue = {
   branchNames: string[];
   role: MembershipRole;
   canEditStudents: boolean;
+  /** Owners and accountants create and edit classes and teachers. */
+  canManageCatalog: boolean;
   user: { id: string; email: string; name: string };
   centers: MyCenter[];
   setActiveCenter: (id: string) => void;
@@ -42,7 +44,8 @@ export function CenterProvider({
       branches: current.branches,
       branchNames: current.branches.map((b) => b.name),
       role: current.role,
-      canEditStudents: ["owner", "admin", "front_desk"].includes(current.role),
+      canEditStudents: ["owner", "accountant", "front_desk"].includes(current.role),
+      canManageCatalog: ["owner", "accountant"].includes(current.role),
       user,
       centers,
       setActiveCenter: (id) => {
@@ -67,8 +70,8 @@ export function useCenter() {
 
 export const roleLabel: Record<MembershipRole, string> = {
   owner: "Owner",
-  admin: "Admin",
   accountant: "Accountant",
   front_desk: "Front desk",
+  assistant: "Assistant",
   teacher: "Teacher",
 };

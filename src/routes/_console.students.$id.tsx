@@ -78,6 +78,7 @@ import { formatPercent } from "@/lib/format";
 import { useCenter } from "@/lib/center-context";
 import { useDemoMode } from "@/lib/demo-mode";
 import { useStudent, useUpdateStudent, errorMessage } from "@/lib/students/queries";
+import { EndEnrollmentButton, EnrollControls } from "@/components/app/enroll-controls";
 import { toStudent } from "@/lib/students/model";
 import { studentFields, STUDENT_STATUSES } from "@/lib/students/schema";
 import type { StudentRow } from "@/lib/supabase/types";
@@ -459,11 +460,17 @@ function Profile() {
                           <Pencil className="size-4" />
                           {t("Billing rule")}
                         </Button>
+                        {L.persistedCatalog && canEditStudents && (
+                          <EndEnrollmentButton studentCode={s.id} classCode={e.cid} />
+                        )}
                       </>
                     }
                   />
                 ))}
               </ul>
+              {L.persistedCatalog && canEditStudents && (
+                <EnrollControls studentCode={s.id} enrolled={s.classIds} />
+              )}
             </Panel>
           </TabsContent>
 
@@ -688,17 +695,28 @@ function Profile() {
           {ruleFor && draft && (
             <form
               className="space-y-4"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (useOwn && !ruleIsValid(draft)) {
                   setRuleError(t("Every amount in a billing rule must be greater than zero."));
                   return;
                 }
-                L.setEnrollmentRule(s.id, ruleFor, useOwn ? draft : null);
-                toast.success(t("Billing rule updated in demo data"), {
-                  description: useOwn ? ruleSummary(draft, t, lang) : t("Uses the class rule"),
-                });
-                setRuleFor(null);
+                try {
+                  await L.setEnrollmentRule(s.id, ruleFor, useOwn ? draft : null);
+                  toast.success(
+                    t(
+                      L.persistedCatalog
+                        ? "Billing rule saved"
+                        : "Billing rule updated in demo data",
+                    ),
+                    {
+                      description: useOwn ? ruleSummary(draft, t, lang) : t("Uses the class rule"),
+                    },
+                  );
+                  setRuleFor(null);
+                } catch (err) {
+                  setRuleError(t(errorMessage(err, "Could not save the billing rule.")));
+                }
               }}
             >
               <label className="flex items-center gap-2 text-sm">

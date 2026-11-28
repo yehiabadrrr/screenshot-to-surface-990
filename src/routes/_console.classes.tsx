@@ -15,7 +15,12 @@ import {
   Receipt,
   Repeat,
   PackageCheck,
+  Plus,
+  Settings2,
 } from "lucide-react";
+import { ClassDialog } from "@/components/app/class-dialog";
+import { useCenter } from "@/lib/center-context";
+import { errorMessage } from "@/lib/students/queries";
 import { toast } from "sonner";
 import {
   PageHeader,
@@ -69,7 +74,12 @@ const levelOf = (name: string) => name.split(" · ").slice(1).join(" · ") || un
 
 function ClassesPage() {
   const { t, lang } = useI18n();
-  const { classRule, setClassRule, students, branch, classes } = useLedger();
+  const { classRule, setClassRule, students, branch, classes, persistedCatalog, catalogData } =
+    useLedger();
+  const { canManageCatalog } = useCenter();
+  const [classDialog, setClassDialog] = useState<{ code?: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const editingRow = classDialog?.code ? catalogData?.classByCode.get(classDialog.code) : undefined;
   const [kind, setKind] = useState("all");
   const [edit, setEdit] = useState<ClassItem | null>(null);
   const [draft, setDraft] = useState<BillingRule | null>(null);
@@ -108,10 +118,19 @@ function ClassesPage() {
           e: fmtNum(totalEnrolled, lang),
         })}
         actions={
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
-            <Info className="size-3.5 shrink-0" />
-            {t("Creating classes needs saved data, which isn't set up yet.")}
-          </span>
+          persistedCatalog ? (
+            canManageCatalog && (
+              <Button onClick={() => setClassDialog({})}>
+                <Plus />
+                {t("New class")}
+              </Button>
+            )
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
+              <Info className="size-3.5 shrink-0" />
+              {t("The Demo Center's sample classes are read-only.")}
+            </span>
+          )
         }
       />
 
@@ -196,6 +215,11 @@ function ClassesPage() {
               rule={classRule(c.id)}
               roster={roster.get(c.id) ?? []}
               onEdit={() => openEdit(c)}
+              onEditDetails={
+                persistedCatalog && canManageCatalog
+                  ? () => setClassDialog({ code: c.id })
+                  : undefined
+              }
             />
           ))}
         </div>
@@ -209,32 +233,46 @@ function ClassesPage() {
             </DialogTitle>
             <DialogDescription>
               {t(
-                "Applies to future finalized sessions for students without their own rule. Posted charges are not recalculated. Demo only, not saved.",
+                persistedCatalog
+                  ? "Applies to future finalized sessions for students without their own rule. Posted charges are not recalculated."
+                  : "Applies to future finalized sessions for students without their own rule. Posted charges are not recalculated. Demo only, not saved.",
               )}
             </DialogDescription>
           </DialogHeader>
           {edit && draft && (
             <form
               className="space-y-4"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (!ruleIsValid(draft)) {
                   setError(t("Every amount in a billing rule must be greater than zero."));
                   return;
                 }
-                setClassRule(edit.id, draft);
-                toast.success(t("Billing rule updated in demo data"), {
-                  description: `${edit.name} · ${ruleSummary(draft, t, lang)}`,
-                });
-                setEdit(null);
+                setSaving(true);
+                try {
+                  await setClassRule(edit.id, draft);
+                  toast.success(
+                    t(
+                      persistedCatalog ? "Billing rule saved" : "Billing rule updated in demo data",
+                    ),
+                    { description: `${edit.name} · ${ruleSummary(draft, t, lang)}` },
+                  );
+                  setEdit(null);
+                } catch (err) {
+                  setError(t(errorMessage(err, "Could not save the billing rule.")));
+                } finally {
+                  setSaving(false);
+                }
               }}
             >
               <RuleEditor value={draft} onChange={setDraft} fallbackFee={edit.fee} />
               <RuleEffects rule={draft} />
               <p className="text-xs text-muted-foreground">
-                {t(
-                  "Other class details (name, teacher, schedule) can't be edited until saved data is set up.",
-                )}{" "}
+                {persistedCatalog
+                  ? t("Name, teacher and schedule are under Edit class.")
+                  : t(
+                      "Other class details (name, teacher, schedule) can't be edited until saved data is set up.",
+                    )}{" "}
                 <Money value={edit.fee} /> · {localDays(edit.days, t)}
               </p>
               {error && (
@@ -246,12 +284,28 @@ function ClassesPage() {
                 <Button type="button" variant="outline" onClick={() => setEdit(null)}>
                   {t("Cancel")}
                 </Button>
-                <Button type="submit">{t("Save rule")}</Button>
+                <Button type="submit" disabled={saving}>
+                  {saving ? t("Saving…") : t("Save rule")}
+                </Button>
               </DialogFooter>
             </form>
           )}
         </DialogContent>
       </Dialog>
+
+      {classDialog && catalogData && (
+        <ClassDialog
+          key={classDialog.code ?? "new"}
+          open
+          onOpenChange={(o) => !o && setClassDialog(null)}
+          teachers={catalogData.rows.teachers}
+          initial={
+            editingRow
+              ? { row: editingRow, schedule: catalogData.schedulesByClass.get(editingRow.id) ?? [] }
+              : undefined
+          }
+        />
+      )}
     </div>
   );
 }
@@ -261,11 +315,13 @@ function ClassCard({
   rule,
   roster,
   onEdit,
+  onEditDetails,
 }: {
   c: ClassItem;
   rule: BillingRule;
   roster: { id: string; name: string }[];
   onEdit: () => void;
+  onEditDetails?: (() => void) | undefined;
 }) {
   const { t, lang } = useI18n();
   const teacher = useLedger().teacherById(c.teacherId) ?? {
@@ -306,6 +362,12 @@ function ClassCard({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
+              {onEditDetails && (
+                <DropdownMenuItem onSelect={onEditDetails}>
+                  <Settings2 />
+                  {t("Edit class")}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={onEdit}>
                 <Pencil />
                 {t("Edit billing rule")}

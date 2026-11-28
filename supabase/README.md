@@ -39,7 +39,9 @@ supabase db push                                 # applies pending migrations in
 supabase migration list                          # confirm the new migration is recorded remotely
 ```
 
-Repeat with the production project ref once the test project passes the live RLS suite.
+Production releases follow [docs/RELEASE.md](../docs/RELEASE.md): test project first, back up, apply to production
+by hand, verify, and only then merge to `main` (Lovable deploys `main`, so the app must never arrive before its
+schema).
 
 ## Tracking history
 
@@ -53,7 +55,22 @@ Repeat with the production project ref once the test project passes the live RLS
 
 1. **PGlite (every run):** `npm test`. Checks policies, grants, triggers and functions on a real PostgreSQL
    engine with a minimal stand-in for Supabase's `auth` schema. Not proof of Supabase security on its own.
-2. **Live Supabase (before production):** `npm run test:rls-live` against the **test** project.
+   This includes the pgTAP files below, run through a small stand-in for pgTAP (`src/test/pglite-supabase.ts`).
+2. **pgTAP on Supabase's Postgres (CI, job `database`):** `supabase db start` applies every migration and
+   `seed.sql`, then `supabase test db` runs `supabase/tests/*.test.sql` with the real pgTAP extension.
+   Locally the same two commands need Docker.
+3. **Live Supabase (before production):** `npm run test:rls-live` against the **test** project.
+
+### pgTAP files (`supabase/tests`)
+
+| File | Proves |
+| --- | --- |
+| `01_tenant_isolation.test.sql` | Members see and write only their own center; cross-center references fail; anon has no access |
+| `02_role_limits.test.sql` | Front desk, assistant, teacher, accountant and owner limits; approval and amendment; makeups |
+| `03_ledger_append_only.test.sql` | UPDATE, DELETE and TRUNCATE on `ledger_entries` fail for every role, the table owner included; reversal rules; retries |
+| `04_session_teacher_pay.test.sql` | Pay and access follow `sessions.teacher_id`: a substitute is paid for the session; changing a class's teacher does not move past sessions' pay |
+
+Each file builds its own fixture inside a transaction and rolls back.
 
 ### Live RLS suite (`src/test/rls-live.test.ts`)
 
@@ -90,12 +107,18 @@ match them. It is generated from `src/lib/data.ts` by `buildDemoSeedSql()` (`src
 `src/test/demo-seed.test.ts` fails if the committed file drifts from the generator; regenerate it with
 `UPDATE_DEMO_SEED=1 npx vitest run src/test/demo-seed.test.ts` (only before the migration is applied anywhere).
 
+`supabase/seed.sql` (local and CI databases only, never production) adds the rest of the Demo Center: teachers
+and pay rules, the 18 sample classes with schedules, enrollments with per-student overrides, and the demo ledger.
+It is generated from `src/lib/data.ts` and `src/lib/ledger-seed.ts` by `src/test/demo-db-seed.ts`; regenerate
+with `UPDATE_DEMO_SEED=1 npx vitest run src/test/demo-db-seed.test.ts`. The test also proves every student's
+balance equals the app's ledger engine. Pending demo payments are left out and "Other" payments become wallet.
+
 Nobody is a member of the Demo Center by default. To give a user access (test or sales accounts only):
 
 ```sql
 -- as a new migration, never in the SQL editor
 insert into public.memberships (center_id, user_id, role)
-values ('d3e00000-0000-4000-8000-000000000001', '<auth user id>', 'admin')
+values ('d3e00000-0000-4000-8000-000000000001', '<auth user id>', 'owner')
 on conflict (center_id, user_id) do nothing;
 ```
 

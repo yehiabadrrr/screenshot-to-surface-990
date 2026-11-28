@@ -87,9 +87,9 @@ export const monthShort = (ym: string, lang: Lang) =>
     month: "short",
     timeZone: "UTC",
   });
-/** Compact axis label: 12k / ١٢ ألف. */
+/** Compact axis label for a piastres value: 12k / ١٢ ألف (thousands of pounds). */
 export const kAxis = (v: number, lang: Lang) =>
-  lang === "ar" ? `${fmtNum(Math.round(v / 1000), lang)} ألف` : `${Math.round(v / 1000)}k`;
+  lang === "ar" ? `${fmtNum(Math.round(v / 100_000), lang)} ألف` : `${Math.round(v / 100_000)}k`;
 
 /** Sample-ledger notes and reasons follow a few fixed patterns; translate them for display. Free text a user typed is shown as-is. */
 export function noteText(s: string | undefined, t: T, lang: Lang): string | undefined {

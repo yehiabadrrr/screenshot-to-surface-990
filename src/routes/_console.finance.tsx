@@ -1,3 +1,4 @@
+import { poundsText } from "@/lib/money";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState, type ReactNode } from "react";
 import {
@@ -180,7 +181,7 @@ function FinancePage() {
                     x.date,
                     studentMap.get(x.studentId)?.name ?? x.studentId,
                     x.type,
-                    x.amount,
+                    poundsText(x.amount),
                     x.method ?? "",
                     x.branch,
                     x.reference ?? "",

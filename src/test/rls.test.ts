@@ -28,7 +28,7 @@ let db: PGlite;
 /** Stand-in for Supabase: auth.users, auth.uid() from the request JWT claims, and the API roles. */
 const AUTH_SHIM = `
   create schema auth;
-  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
+  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb);
   create function auth.uid() returns uuid language sql stable as $$
     select nullif(coalesce(
       current_setting('request.jwt.claim.sub', true),
@@ -283,9 +283,9 @@ describe("roles inside a center", () => {
       await affected("update public.students set status = 'Paused' where id = $1", [studentA]),
     ).toBe(1);
   });
-  it("a teacher can read students but not create or edit them", async () => {
+  it("a teacher without classes sees no students and cannot create or edit them", async () => {
     await as(U.teacher);
-    expect((await rows("select id from public.students")).length).toBeGreaterThanOrEqual(2);
+    expect(await rows("select id from public.students")).toEqual([]);
     await expect(
       db.query(
         "insert into public.students (center_id, branch_id, name, phone, grade) values ($1, $2, 'Teacher Added', '01212345678', 'Adult')",
@@ -306,7 +306,7 @@ describe("Demo Center", () => {
     ).toEqual([]);
     await asSuperuser();
     await db.query(
-      "insert into public.memberships (center_id, user_id, role) values ($1, $2, 'admin')",
+      "insert into public.memberships (center_id, user_id, role) values ($1, $2, 'owner')",
       [DEMO_CENTER_ID, U.a],
     );
     await as(U.a);
@@ -371,7 +371,7 @@ describe("memberships and invitations", () => {
     await as(U.a);
     await expect(
       db.query(
-        "insert into public.memberships (center_id, user_id, role) values ($1, $2, 'admin')",
+        "insert into public.memberships (center_id, user_id, role) values ($1, $2, 'accountant')",
         [centerA, U.invitee],
       ),
     ).rejects.toThrow(/permission denied/);
@@ -447,7 +447,7 @@ describe("memberships and invitations", () => {
       )[0]!.r,
     ).toBe(true);
   });
-  it("only owners and admins invite, admins cannot invite admins, and other centers see nothing", async () => {
+  it("only owners invite, accountants cannot, and other centers see nothing", async () => {
     await as(U.frontDesk);
     await expect(
       db.query("select public.invite_member($1, 'x@test.local', 'teacher')", [centerA]),
@@ -463,13 +463,14 @@ describe("memberships and invitations", () => {
     ).rejects.toThrow(/check constraint|violates/);
     await asSuperuser();
     await db.query(
-      "update public.memberships set role = 'admin' where center_id = $1 and user_id = $2",
+      "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
       [centerA, U.invitee],
     );
     await as(U.invitee);
     await expect(
-      db.query("select public.invite_member($1, 'admin2@test.local', 'admin')", [centerA]),
+      db.query("select public.invite_member($1, 'desk3@test.local', 'front_desk')", [centerA]),
     ).rejects.toThrow(/permission/);
+    await as(U.a);
     expect(
       await rows<{ t: string }>(
         "select public.invite_member($1, 'desk2@test.local', 'front_desk') as t",
@@ -487,7 +488,7 @@ describe("memberships and invitations", () => {
     ).rejects.toThrow(/at least one owner/);
     await expect(
       db.query(
-        "update public.memberships set role = 'admin' where center_id = $1 and user_id = $2",
+        "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
         [centerA, U.a],
       ),
     ).rejects.toThrow(/at least one owner/);
@@ -498,7 +499,7 @@ describe("memberships and invitations", () => {
     );
     expect(
       await affected(
-        "update public.memberships set role = 'admin' where center_id = $1 and user_id = $2",
+        "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
         [centerA, U.a],
       ),
     ).toBe(1);
@@ -511,7 +512,7 @@ describe("memberships and invitations", () => {
     ).toBe(1);
     expect(
       await affected(
-        "update public.memberships set role = 'admin' where center_id = $1 and user_id = $2",
+        "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
         [centerA, U.invitee],
       ),
     ).toBe(1);
@@ -523,5 +524,202 @@ describe("memberships and invitations", () => {
     await expect(
       db.query("select public.create_center('Teacher Center 4', array['Main'])"),
     ).rejects.toThrow(/Too many centers/);
+  });
+});
+
+describe("catalog: teachers, classes, schedules, enrollments", () => {
+  let teacherA = "",
+    classA = "",
+    teacherB = "",
+    classB = "";
+  it("owners create teachers and classes; class codes are assigned per center", async () => {
+    await as(U.a);
+    teacherA = (
+      await rows<{ id: string }>(
+        "insert into public.teachers (center_id, branch_id, name, subject) values ($1, $2, 'Mona Teacher', 'Chemistry') returning id",
+        [centerA, branchA],
+      )
+    )[0]!.id;
+    const c = await rows<{ id: string; class_code: string }>(
+      "insert into public.classes (center_id, branch_id, teacher_id, name, rule_kind, fee_piastres) values ($1, $2, $3, 'Chemistry · Thanaweya 3', 'monthly', 45000) returning id, class_code",
+      [centerA, branchA, teacherA],
+    );
+    classA = c[0]!.id;
+    expect(c[0]!.class_code).toBe("C-101");
+    await db.query(
+      "insert into public.class_schedules (center_id, class_id, weekday, start_time) values ($1, $2, 6, '16:30'), ($1, $2, 2, '16:30')",
+      [centerA, classA],
+    );
+    await as(U.b);
+    teacherB = (
+      await rows<{ id: string }>(
+        "insert into public.teachers (center_id, name) values ($1, 'Bob Teacher') returning id",
+        [centerB],
+      )
+    )[0]!.id;
+    const cb = await rows<{ id: string; class_code: string }>(
+      "insert into public.classes (center_id, branch_id, name, rule_kind, session_rate_piastres) values ($1, $2, 'Math', 'per_session', 8000) returning id, class_code",
+      [centerB, branchB],
+    );
+    classB = cb[0]!.id;
+    expect(cb[0]!.class_code).toBe("C-101");
+  });
+  it("other centers see nothing and cannot reference across centers", async () => {
+    await as(U.b);
+    expect(await rows("select id from public.classes where center_id = $1", [centerA])).toEqual([]);
+    expect(await rows("select id from public.teachers where id = $1", [teacherA])).toEqual([]);
+    expect(
+      await rows("select id from public.class_schedules where class_id = $1", [classA]),
+    ).toEqual([]);
+    await as(U.a);
+    await expect(
+      db.query(
+        "insert into public.classes (center_id, branch_id, teacher_id, name, rule_kind, fee_piastres) values ($1, $2, $3, 'Mixed', 'monthly', 100)",
+        [centerA, branchA, teacherB],
+      ),
+    ).rejects.toThrow(/foreign key/);
+    await expect(
+      db.query(
+        "insert into public.enrollments (center_id, student_id, class_id) values ($1, $2, $3)",
+        [centerA, studentB, classA],
+      ),
+    ).rejects.toThrow(/foreign key/);
+    await expect(
+      db.query(
+        "insert into public.enrollments (center_id, student_id, class_id) values ($1, $2, $3)",
+        [centerA, studentA, classB],
+      ),
+    ).rejects.toThrow(/foreign key/);
+    await expect(
+      db.query(
+        "insert into public.classes (center_id, branch_id, name, rule_kind, fee_piastres) values ($1, $2, 'Intruder', 'monthly', 100)",
+        [centerB, branchB],
+      ),
+    ).rejects.toThrow(/row-level security/);
+  });
+  it("front desk enrolls; teachers only read; one active enrollment per class; started_on is a Cairo date", async () => {
+    await as(U.frontDesk);
+    await expect(
+      db.query(
+        "insert into public.classes (center_id, branch_id, name, rule_kind, fee_piastres) values ($1, $2, 'Desk Class', 'monthly', 100)",
+        [centerA, branchA],
+      ),
+    ).rejects.toThrow(/row-level security/);
+    const e = await rows<{ id: string; ok: boolean }>(
+      "insert into public.enrollments (center_id, student_id, class_id) values ($1, $2, $3) returning id, started_on = public.cairo_today() as ok",
+      [centerA, studentA, classA],
+    );
+    expect(e[0]!.ok).toBe(true);
+    await expect(
+      db.query(
+        "insert into public.enrollments (center_id, student_id, class_id) values ($1, $2, $3)",
+        [centerA, studentA, classA],
+      ),
+    ).rejects.toThrow(/duplicate key/);
+    // Link the teacher account to the class's teacher: teachers see enrollments of their own classes only.
+    await as(U.a);
+    await db.query("update public.teachers set user_id = $1 where id = $2", [U.teacher, teacherA]);
+    await as(U.teacher);
+    expect(
+      (await rows("select id from public.enrollments where class_id = $1", [classA])).length,
+    ).toBe(1);
+    await expect(
+      db.query(
+        "insert into public.enrollments (center_id, student_id, class_id) values ($1, $2, $3)",
+        [centerA, studentA, classA],
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await as(U.frontDesk);
+    expect(
+      await affected(
+        "update public.enrollments set status = 'ended', ended_on = public.cairo_today() where id = $1",
+        [e[0]!.id],
+      ),
+    ).toBe(1);
+    expect(
+      (
+        await rows(
+          "insert into public.enrollments (center_id, student_id, class_id, rule_kind, session_rate_piastres, charge_no_show) values ($1, $2, $3, 'per_session', 7000, true) returning id",
+          [centerA, studentA, classA],
+        )
+      ).length,
+    ).toBe(1);
+  });
+  it("rejects incomplete billing rules, moves between centers and hard deletes", async () => {
+    await as(U.a);
+    await expect(
+      db.query(
+        "insert into public.classes (center_id, branch_id, name, rule_kind) values ($1, $2, 'No Rate', 'per_session')",
+        [centerA, branchA],
+      ),
+    ).rejects.toThrow(/check constraint/);
+    await expect(
+      db.query(
+        "insert into public.classes (center_id, branch_id, name, rule_kind, package_sessions) values ($1, $2, 'Half Package', 'package', 8)",
+        [centerA, branchA],
+      ),
+    ).rejects.toThrow(/check constraint/);
+    await expect(
+      db.query("update public.classes set center_id = $1 where id = $2", [centerB, classA]),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      db.query("update public.classes set class_code = 'C-1' where id = $1", [classA]),
+    ).rejects.toThrow(/permission denied/);
+    await expect(db.query("delete from public.classes where id = $1", [classA])).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(db.query("delete from public.teachers where id = $1", [teacherA])).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(
+      db.query("delete from public.enrollments where class_id = $1", [classA]),
+    ).rejects.toThrow(/permission denied/);
+    expect(await affected("update public.classes set active = false where id = $1", [classA])).toBe(
+      1,
+    );
+  });
+});
+
+describe("catalog: schedule replacement", () => {
+  it("replaces a class's slots atomically for owners, and refuses other roles and centers", async () => {
+    await as(U.a);
+    const cls = (
+      await rows<{ id: string }>(
+        "insert into public.classes (center_id, branch_id, name, rule_kind, fee_piastres) values ($1, $2, 'Slots', 'monthly', 300) returning id",
+        [centerA, branchA],
+      )
+    )[0]!.id;
+    await db.query("select public.replace_class_schedule($1, $2::jsonb)", [
+      cls,
+      JSON.stringify([
+        { weekday: 6, start: "16:00" },
+        { weekday: 2, start: "16:00", durationMinutes: 120 },
+      ]),
+    ]);
+    await db.query("select public.replace_class_schedule($1, $2::jsonb)", [
+      cls,
+      JSON.stringify([{ weekday: 1, start: "18:30" }]),
+    ]);
+    expect(
+      await rows(
+        "select weekday, start_time::text as t, duration_minutes as d from public.class_schedules where class_id = $1",
+        [cls],
+      ),
+    ).toEqual([{ weekday: 1, t: "18:30:00", d: 90 }]);
+    await as(U.frontDesk);
+    await expect(
+      db.query("select public.replace_class_schedule($1, $2::jsonb)", [
+        cls,
+        JSON.stringify([{ weekday: 3, start: "10:00" }]),
+      ]),
+    ).rejects.toThrow(/row-level security/);
+    await as(U.b);
+    await expect(
+      db.query("select public.replace_class_schedule($1, '[]'::jsonb)", [cls]),
+    ).rejects.toThrow(/Class not found/);
+    await as(U.a);
+    expect(
+      (await rows("select id from public.class_schedules where class_id = $1", [cls])).length,
+    ).toBe(1);
   });
 });
