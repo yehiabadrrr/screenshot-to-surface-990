@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { LedgerProvider } from "@/lib/ledger-store";
 import { useAuth, currentSession, displayName, hasGivenName } from "@/lib/auth";
 import { DeviceGate } from "@/components/app/device-gate";
-import { canOpen, homeFor } from "@/lib/access";
+import { canOpen, homeFor, routeOf } from "@/lib/access";
 import { CenterProvider, useCenter, roleLabel } from "@/lib/center-context";
 import { getMyCenters } from "@/lib/api/centers";
 import { useAllStudents, errorMessage } from "@/lib/students/queries";
@@ -150,7 +150,8 @@ function SignedInConsole() {
 function RoleGuard({ children }: { children: ReactNode }) {
   const { role } = useCenter();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  if (!canOpen(role, path)) return <Navigate to={homeFor(role)} replace />;
+  // Only console paths: while leaving the console (e.g. to /device) the old layout briefly sees the new path.
+  if (routeOf(path) && !canOpen(role, path)) return <Navigate to={homeFor(role)} replace />;
   return <>{children}</>;
 }
 

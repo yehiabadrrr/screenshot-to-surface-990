@@ -2,7 +2,7 @@
 -- "who did it" on a device. Run with `supabase test db` (pgTAP); also runs in `npm test` on PGlite.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(44);
+select plan(46);
 
 -- ---------------------------------------------------------------------------
 -- Fixture: center A with owner, front desk, teacher (linked to Teacher One), a second unlinked teacher record,
@@ -34,6 +34,8 @@ insert into public.memberships (center_id, user_id, role) values
 insert into public.teachers (id, center_id, user_id, name) values
   ('e5a00000-0000-4000-8000-000000000001', 'c5a00000-0000-4000-8000-000000000000', 'a5000000-0000-4000-8000-000000000003', 'Teacher One'),
   ('e5a00000-0000-4000-8000-000000000002', 'c5a00000-0000-4000-8000-000000000000', null, 'Teacher Two');
+insert into public.classes (id, center_id, branch_id, teacher_id, name, rule_kind, session_rate_piastres) values
+  ('f5a00000-0000-4000-8000-000000000001', 'c5a00000-0000-4000-8000-000000000000', 'b5a00000-0000-4000-8000-000000000001', 'e5a00000-0000-4000-8000-000000000001', 'Physics Five', 'per_session', 10000);
 insert into public.students (id, center_id, branch_id, name, phone, grade) values
   ('55a00000-0000-4000-8000-000000000001', 'c5a00000-0000-4000-8000-000000000000', 'b5a00000-0000-4000-8000-000000000001', 'Student Five', '01012345675', 'Prep 3');
 
@@ -171,7 +173,15 @@ select throws_ok($$ insert into public.ledger_entries (center_id, type, student_
                     values ('c5a00000-0000-4000-8000-000000000000', 'discount', '55a00000-0000-4000-8000-000000000001', 'b5a00000-0000-4000-8000-000000000001', 1000, 'x') $$,
   '42501', null, 'even with the owner switched in, the device cannot post a discount');
 
+insert into public.enrollments (center_id, student_id, class_id) values
+  ('c5a00000-0000-4000-8000-000000000000', '55a00000-0000-4000-8000-000000000001', 'f5a00000-0000-4000-8000-000000000001');
+select is((select created_by::text from public.enrollments where class_id = 'f5a00000-0000-4000-8000-000000000001'),
+  'a5000000-0000-4000-8000-000000000001', 'an enrollment made on the device records the switched-in person');
+
 select lives_ok($$ select public.lock_device() $$, 'the device locks');
+select throws_ok($$ update public.enrollments set status = 'ended', ended_on = public.cairo_today()
+                    where class_id = 'f5a00000-0000-4000-8000-000000000001' $$,
+  '42501', 'Switch in with your PIN first', 'a locked device cannot change enrollments');
 select throws_ok($$ insert into public.ledger_entries (center_id, type, student_id, branch_id, amount_piastres, method)
                     values ('c5a00000-0000-4000-8000-000000000000', 'payment', '55a00000-0000-4000-8000-000000000001', 'b5a00000-0000-4000-8000-000000000001', 100, 'cash') $$,
   '42501', 'Switch in with your PIN first', 'a locked device cannot record a payment');

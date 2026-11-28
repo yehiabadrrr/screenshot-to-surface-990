@@ -209,11 +209,12 @@ export function DeviceBadge({ className }: { className?: string }) {
       size="sm"
       className={cn("h-9 gap-1.5 bg-card", className)}
       onClick={() => void device.lock()}
-      aria-label={t("Lock")}
+      aria-label={`${t("Lock")} · ${device.person.name}`}
+      title={`${t("Lock")} · ${device.person.name}`}
     >
       <LockKeyhole className="size-3.5 text-muted-foreground" />
-      <bdi className="max-w-28 truncate">{device.person.name}</bdi>
-      <Lock className="size-3.5" />
+      <bdi className="hidden max-w-28 truncate sm:inline">{device.person.name}</bdi>
+      <Lock className="hidden size-3.5 sm:inline" />
     </Button>
   );
 }
