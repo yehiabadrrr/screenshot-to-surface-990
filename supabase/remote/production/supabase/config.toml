@@ -1,0 +1,22 @@
+# Auth settings for the PRODUCTION project (woyazulvvgxilsawkved, "markezly"). Only the properties declared here
+# are changed; everything else stays as it is. Apply during a release (docs/RELEASE.md), after reading the diff:
+#
+#   npx.cmd --yes supabase@2 config diff --workdir supabase/remote/production --project-ref woyazulvvgxilsawkved
+#   npx.cmd --yes supabase@2 config push --workdir supabase/remote/production --project-ref woyazulvvgxilsawkved
+#
+# No SMS provider yet, so staff get their code by email (the app's VITE_AUTH_CHANNEL is unset).
+project_id = "markazly-production"
+
+[auth]
+# Shared front-desk devices sign in anonymously and are then paired with a center (claim_device).
+enable_anonymous_sign_ins = true
+# Email sign-in links come back to <site>/login. Replaces the list from the password era (/onboarding,
+# /reset-password); the published Lovable URL and local development stay allowed.
+additional_redirect_urls = [
+  "https://markazly.dev/**",
+  "https://markezlycom.lovable.app/**",
+  "http://localhost:8080/**",
+]
+
+# Code emails (the default template sends a link; custom templates need an own SMTP sender on the free plan).
+# With SMTP configured, add the same [auth.email.template.*] sections as supabase/remote/test.

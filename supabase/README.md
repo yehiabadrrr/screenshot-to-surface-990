@@ -69,34 +69,51 @@ schema).
 | `02_role_limits.test.sql` | Front desk, assistant, teacher, accountant and owner limits; approval and amendment; makeups |
 | `03_ledger_append_only.test.sql` | UPDATE, DELETE and TRUNCATE on `ledger_entries` fail for every role, the table owner included; reversal rules; retries |
 | `04_session_teacher_pay.test.sql` | Pay and access follow `sessions.teacher_id`: a substitute is paid for the session; changing a class's teacher does not move past sessions' pay |
+| `05_invites_devices_pins.test.sql` | Invitation links (teacher record link, phone match, single use), teacher-invited assistants waiting for owner approval, device pairing (anonymous only, once), PINs (4 digits, front-desk roles only, 5 tries then a 15-minute lock), entries on a device name the PIN person, a locked device writes nothing |
 
 Each file builds its own fixture inside a transaction and rolls back.
 
 ### Live RLS suite (`src/test/rls-live.test.ts`)
 
-Skipped unless all of these are set (in your shell or `.env.test.local`, never committed):
+Runs only through `npm run test:rls-live` (not `npm test`), and only against the **test** project: it refuses any
+other URL. Skipped unless these are set (shell, `.env.test.local`, or GitHub Actions secrets):
 
 | Variable | Value |
 | --- | --- |
-| `SUPABASE_TEST_URL` | Test project URL |
-| `SUPABASE_TEST_PUBLISHABLE_KEY` | Test project publishable (anon) key |
-| `SUPABASE_TEST_USER_A_EMAIL` / `_PASSWORD` | Confirmed test user A |
-| `SUPABASE_TEST_USER_B_EMAIL` / `_PASSWORD` | Confirmed test user B |
+| `SUPABASE_TEST_URL` | `https://gtgzndksvkrorxrvvuko.supabase.co` |
+| `SUPABASE_TEST_PUBLISHABLE_KEY` | Test project publishable key |
+| `SUPABASE_TEST_OTP` | The fixed code of the test phone numbers (see below) |
 
-Setup, once per test project: create users A and B in Authentication → Users with "Auto confirm" on.
-Each user creates its own center the first time the suite runs (through `create_center`), so the users
-must not already belong to another center unless that is intended.
+Staff sign in by phone code, so the suite does too: the test project has Supabase **test phone numbers**
+(`supabase/remote/test/supabase/config.toml`) that accept one fixed code and never send an SMS. No passwords and
+no service-role key; every call uses the publishable key and the signed-in user's token.
 
-The suite signs in as each user with the publishable key only (no service-role key) and proves:
+| Number | Center A | Number | Center B |
+| --- | --- | --- | --- |
+| 01000000101 | owner | 01000000201 | owner |
+| 01000000102 | accountant | 01000000202 | accountant |
+| 01000000103 | front desk | 01000000203 | front desk |
+| 01000000104 | teacher | 01000000204 | teacher |
+| 01000000105 | assistant | 01000000205 | assistant |
+| 01000000106 | assistant candidate (invited by the teacher each run, approved, removed) | 01000000301 | spare, for trying the app by hand |
 
-- each user reads only its own center, branches, memberships and students;
-- reads of the other center by id return nothing;
-- inserts into the other center are rejected by RLS;
-- updates and deletes aimed at the other center's students affect zero rows;
-- moving a student to another center, or changing its code, is refused;
+The users exist after the first run: the suite builds both centers through the real flow (`create_center`, teacher
+records, invitations accepted by each person) and reuses them afterwards. It proves:
+
+- every role in each center reads nothing of the other center; owners cannot write to, invite into or join it;
+- front desk: students yes, no class writes, no pay rules, no invitations; accountant: no invitations or branches;
+- teacher: only their own class and its students; no student writes, no PIN; assistant: only the linked teacher's
+  class through `class_directory`, no prices and no ledger;
+- a teacher-invited assistant waits for the owner's approval, then sees the teacher's class;
+- a shared front-desk device: paired by the owner, wrong PIN refused, the payment and shift name the PIN person,
+  no discount from the device, nothing while locked;
+- the owner creates a teacher and a class with a schedule through the app's own save code
+  (`src/lib/catalog/writes.ts`), visible to the center's front desk and invisible to center B;
 - an anonymous client reads nothing.
 
-Multi-tenancy is only complete once this suite passes against the test project.
+To change the test numbers or the code: edit the config file, then
+`$env:SUPABASE_TEST_OTP='<code>'; npx.cmd --yes supabase@2 config push --workdir supabase/remote/test --project-ref gtgzndksvkrorxrvvuko`
+and update the GitHub secret.
 
 ## Demo Center
 
@@ -129,21 +146,32 @@ Customer-created centers (`create_center`) are always `is_demo = false` and neve
 - `create_center`: at most 3 new centers per user per day and 10 owned (migration 20261127100000).
 - `invite_member`: at most 30 invitations per center per day. Memberships are created only by `create_center` and `accept_invitation`; clients cannot insert them.
 - A center always keeps at least one owner (trigger `memberships_keep_an_owner`).
+- Invitations are links (`create_invitation` → `accept_invitation`): single use, 7 days, revocable; a confirmed phone
+  must match the invited number. Teachers invite only an assistant for themselves, which the owner approves.
+- Front-desk devices: `create_device_pairing` (owner, 20 a day, code valid 10 minutes, once) and `claim_device`
+  (anonymous accounts only). A device is a `front_desk` membership with `is_device`; whoever switches in, it never
+  has more than front-desk access. PINs: 4 digits, owners/accountants/front desk only, 5 wrong tries lock that PIN
+  for 15 minutes, a device session lasts at most 12 hours. `acting_uid()` is the person recorded on every write.
 
-## Auth settings (dashboard, per project)
+## Auth settings (per project)
 
-Authentication settings are not schema and cannot live in a migration; record any change here.
+Authentication settings are not schema. They live as files and are applied with `supabase config push`, which
+changes only the properties a file declares (preview first with `config diff`):
+
+| Project | File |
+| --- | --- |
+| Test | `supabase/remote/test/supabase/config.toml` (needs `SUPABASE_TEST_OTP` in the environment) |
+| Production | `supabase/remote/production/supabase/config.toml` |
 
 | Setting | Value |
 | --- | --- |
-| Providers | Email (password). Others disabled. |
-| Site URL | The app's public URL, e.g. `https://app.markazly.com` (test project: its deployed preview URL). |
-| Redirect URLs | `<site>/onboarding` (email confirmation) and `<site>/reset-password` (password recovery); add `http://localhost:8080/**` on the test project for local development. |
-| Confirm email | On for production. The app handles both: without a session after sign-up it asks the user to confirm, then finishes center setup at `/onboarding`. |
-| Minimum password length | 8 (matches the app's validation). |
-| Rate limits (Authentication → Rate Limits) | Keep Supabase defaults or lower: sign-ups and sign-ins per IP, emails per hour. |
-| Bot protection (Authentication → Attack Protection) | Turn on CAPTCHA (Cloudflare Turnstile or hCaptcha) before public launch; the sign-up form then needs the site key (not done yet). |
-| SMTP (Authentication → Emails) | Your own sender (e.g. Resend, Postmark). The built-in Supabase mailer is limited to a few emails per hour and is not for production. |
+| Sign-in | One-time codes only; the app has no password screens. Phone (SMS) when `VITE_AUTH_CHANNEL=sms` and an SMS provider is configured; otherwise email. Phone numbers are stored as E.164 (`+2010…`). |
+| Email | On the free plan, custom email templates need your own SMTP sender. Until then Supabase's default email carries a sign-in **link**, which the app accepts (it returns to `/login`). With SMTP set, enable the templates in the config file (they show the code too). The built-in mailer sends only a few emails an hour: set up SMTP before real staff sign in. |
+| Anonymous sign-ins | On: shared front-desk devices are anonymous accounts paired with a center. Anonymous accounts can do nothing else (`create_center` and `accept_invitation` refuse them). |
+| Test project only | Phone provider on with placeholder Twilio values and test numbers with one fixed code; sign-in rate limits raised for CI. |
+| Session length | The app signs staff out 30 days after they entered a code (`src/lib/auth-session.ts`). A server-side time box needs a paid plan. |
+| Redirect URLs | The app's own origin (`<site>/**`) so email sign-in links come back to `/login`; `http://localhost:8080/**` on the test project. |
+| Bot protection | Turn on CAPTCHA before public launch (not done yet). |
 
 ## Secrets
 
@@ -152,4 +180,4 @@ Authentication settings are not schema and cannot live in a migration; record an
 | Project URL, publishable key | `.env.local` (gitignored) locally; `.env.production` (committed) for the Lovable build, which cannot set build variables. Public by design. Production project: `woyazulvvgxilsawkved`. |
 | Service-role key | Supabase dashboard only. Not used by the app. Never in the repo, `.env.example`, CI logs or client code. |
 | Database password, CLI access token | Your machine (`supabase link` / `supabase login`). Never in the repo. |
-| Test user passwords | Your shell or `.env.test.local` (gitignored). |
+| Test phone code (`SUPABASE_TEST_OTP`) | `.env.test.local` (gitignored) and the GitHub Actions secret. Test project only. |
