@@ -541,7 +541,7 @@ describe("catalog: teachers, classes, schedules, enrollments", () => {
       )
     )[0]!.id;
     const c = await rows<{ id: string; class_code: string }>(
-      "insert into public.classes (center_id, branch_id, teacher_id, name, rule_kind, fee) values ($1, $2, $3, 'Chemistry · Thanaweya 3', 'monthly', 450) returning id, class_code",
+      "insert into public.classes (center_id, branch_id, teacher_id, name, rule_kind, fee_piastres) values ($1, $2, $3, 'Chemistry · Thanaweya 3', 'monthly', 45000) returning id, class_code",
       [centerA, branchA, teacherA],
     );
     classA = c[0]!.id;
@@ -558,7 +558,7 @@ describe("catalog: teachers, classes, schedules, enrollments", () => {
       )
     )[0]!.id;
     const cb = await rows<{ id: string; class_code: string }>(
-      "insert into public.classes (center_id, branch_id, name, rule_kind, session_rate) values ($1, $2, 'Math', 'per_session', 80) returning id, class_code",
+      "insert into public.classes (center_id, branch_id, name, rule_kind, session_rate_piastres) values ($1, $2, 'Math', 'per_session', 8000) returning id, class_code",
       [centerB, branchB],
     );
     classB = cb[0]!.id;
@@ -574,7 +574,7 @@ describe("catalog: teachers, classes, schedules, enrollments", () => {
     await as(U.a);
     await expect(
       db.query(
-        "insert into public.classes (center_id, branch_id, teacher_id, name, rule_kind, fee) values ($1, $2, $3, 'Mixed', 'monthly', 100)",
+        "insert into public.classes (center_id, branch_id, teacher_id, name, rule_kind, fee_piastres) values ($1, $2, $3, 'Mixed', 'monthly', 100)",
         [centerA, branchA, teacherB],
       ),
     ).rejects.toThrow(/foreign key/);
@@ -592,7 +592,7 @@ describe("catalog: teachers, classes, schedules, enrollments", () => {
     ).rejects.toThrow(/foreign key/);
     await expect(
       db.query(
-        "insert into public.classes (center_id, branch_id, name, rule_kind, fee) values ($1, $2, 'Intruder', 'monthly', 100)",
+        "insert into public.classes (center_id, branch_id, name, rule_kind, fee_piastres) values ($1, $2, 'Intruder', 'monthly', 100)",
         [centerB, branchB],
       ),
     ).rejects.toThrow(/row-level security/);
@@ -601,7 +601,7 @@ describe("catalog: teachers, classes, schedules, enrollments", () => {
     await as(U.frontDesk);
     await expect(
       db.query(
-        "insert into public.classes (center_id, branch_id, name, rule_kind, fee) values ($1, $2, 'Desk Class', 'monthly', 100)",
+        "insert into public.classes (center_id, branch_id, name, rule_kind, fee_piastres) values ($1, $2, 'Desk Class', 'monthly', 100)",
         [centerA, branchA],
       ),
     ).rejects.toThrow(/row-level security/);
@@ -639,7 +639,7 @@ describe("catalog: teachers, classes, schedules, enrollments", () => {
     expect(
       (
         await rows(
-          "insert into public.enrollments (center_id, student_id, class_id, rule_kind, session_rate, charge_no_show) values ($1, $2, $3, 'per_session', 70, true) returning id",
+          "insert into public.enrollments (center_id, student_id, class_id, rule_kind, session_rate_piastres, charge_no_show) values ($1, $2, $3, 'per_session', 7000, true) returning id",
           [centerA, studentA, classA],
         )
       ).length,
@@ -685,7 +685,7 @@ describe("catalog: schedule replacement", () => {
     await as(U.a);
     const cls = (
       await rows<{ id: string }>(
-        "insert into public.classes (center_id, branch_id, name, rule_kind, fee) values ($1, $2, 'Slots', 'monthly', 300) returning id",
+        "insert into public.classes (center_id, branch_id, name, rule_kind, fee_piastres) values ($1, $2, 'Slots', 'monthly', 300) returning id",
         [centerA, branchA],
       )
     )[0]!.id;

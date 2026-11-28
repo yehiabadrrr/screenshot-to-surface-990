@@ -1,7 +1,7 @@
 /**
  * Markazly ledger: the single source for every financial figure.
  *
- * Definitions (all amounts in EGP, filtered by period + branch of the entry):
+ * Definitions (all amounts in integer piastres, see src/lib/money.ts; filtered by period + branch of the entry):
  * - Billed revenue (gross): tuition charges issued in the period.
  * - Discounts: reductions granted on charges in the period.
  * - Net billed: billed revenue − discounts.
@@ -29,7 +29,7 @@ export interface LedgerEntry {
   branch: string;
   /** Business date, YYYY-MM-DD. */
   date: string;
-  /** Always positive; the type decides the direction. */
+  /** Integer piastres, always positive; the type decides the direction. */
   amount: number;
   method?: Method | undefined;
   status: "Completed" | "Pending";
@@ -47,6 +47,8 @@ export interface LedgerEntry {
   sessionId?: string | undefined;
   /** On a Charge: number of prepaid sessions bought. */
   packageSessions?: number | undefined;
+  /** On a Charge: a session charged at the package's per-session price (package used up). */
+  packageOverage?: boolean | undefined;
 }
 
 export interface Filter {

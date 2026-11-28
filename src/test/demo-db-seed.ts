@@ -61,11 +61,11 @@ const PAY: Record<CompensationModel["type"], string> = {
 function ruleCols(r: BillingRule) {
   return {
     rule_kind: r.kind,
-    fee: r.kind === "monthly" ? r.fee : null,
-    session_rate: r.kind === "per_session" ? r.rate : null,
+    fee_piastres: r.kind === "monthly" ? r.fee : null,
+    session_rate_piastres: r.kind === "per_session" ? r.rate : null,
     charge_no_show: r.kind === "per_session" ? r.chargeNoShow : null,
     package_sessions: r.kind === "package" ? r.sessions : null,
-    package_price: r.kind === "package" ? r.price : null,
+    package_price_piastres: r.kind === "package" ? r.price : null,
     count_no_show: r.kind === "package" ? r.countNoShow : null,
   };
 }
@@ -107,7 +107,7 @@ export function buildDemoDatabaseSeedSql(): string {
       .join(",\n"),
     "on conflict (id) do nothing;",
     "",
-    "insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount, percent, effective_from) values",
+    "insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount_piastres, percent, effective_from) values",
     teachers
       .map((t) => {
         const m = t.model;
@@ -119,7 +119,8 @@ export function buildDemoDatabaseSeedSql(): string {
     "on conflict (teacher_id, effective_from) do nothing;",
     "",
     "insert into public.classes (id, center_id, branch_id, teacher_id, class_code, name, subject, grade, kind, capacity,",
-    "  rule_kind, fee, session_rate, charge_no_show, package_sessions, package_price, count_no_show) values",
+    "  rule_kind, fee_piastres, session_rate_piastres, charge_no_show, package_sessions, package_price_piastres,",
+    "  count_no_show) values",
     classes
       .map((c) => {
         const r = ruleCols(c.rule);
@@ -136,11 +137,11 @@ export function buildDemoDatabaseSeedSql(): string {
           lit(c.kind),
           lit(c.capacity),
           lit(r.rule_kind),
-          lit(r.fee),
-          lit(r.session_rate),
+          lit(r.fee_piastres),
+          lit(r.session_rate_piastres),
           lit(r.charge_no_show ?? false),
           lit(r.package_sessions),
-          lit(r.package_price),
+          lit(r.package_price_piastres),
           lit(r.count_no_show ?? false),
         ].join(", ")})`;
       })
@@ -175,19 +176,19 @@ export function buildDemoDatabaseSeedSql(): string {
         lit(s.joined),
         lit(ended ? SEED_END : null),
         lit(r?.rule_kind),
-        `${lit(r?.fee)}::numeric`,
-        `${lit(r?.session_rate)}::numeric`,
+        `${lit(r?.fee_piastres)}::bigint`,
+        `${lit(r?.session_rate_piastres)}::bigint`,
         `${lit(r?.charge_no_show)}::boolean`,
         `${lit(r?.package_sessions)}::integer`,
-        `${lit(r?.package_price)}::numeric`,
+        `${lit(r?.package_price_piastres)}::bigint`,
         `${lit(r?.count_no_show)}::boolean`,
       ].join(", ")})`;
     }),
   );
   for (const rows of chunks(enrollmentRows, 200))
     out.push(
-      "insert into public.enrollments (id, center_id, student_id, class_id, status, started_on, ended_on, rule_kind, fee,",
-      "  session_rate, charge_no_show, package_sessions, package_price, count_no_show)",
+      "insert into public.enrollments (id, center_id, student_id, class_id, status, started_on, ended_on, rule_kind,",
+      "  fee_piastres, session_rate_piastres, charge_no_show, package_sessions, package_price_piastres, count_no_show)",
       `select v.id::uuid, ${C}, s.id, v.class_id::uuid, v.status, v.started_on::date, v.ended_on::date, v.rule_kind, v.fee,`,
       "  v.session_rate, v.charge_no_show, v.package_sessions, v.package_price, v.count_no_show",
       "from (values",
@@ -241,7 +242,7 @@ export function buildDemoDatabaseSeedSql(): string {
   for (const rows of chunks(entryRows, 500))
     out.push(
       "insert into public.ledger_entries (id, center_id, entry_code, type, student_id, class_id, branch_id, business_date,",
-      "  amount, method, reference, note, reason, reverses_entry_id, package_sessions, billing_month, created_by,",
+      "  amount_piastres, method, reference, note, reason, reverses_entry_id, package_sessions, billing_month, created_by,",
       "  created_by_name, created_at)",
       `select v.id::uuid, ${C}, v.code, v.type, s.id, v.class_id::uuid, v.branch_id::uuid, v.business_date::date,`,
       "  v.amount, v.method, v.reference, v.note, v.reason, v.reverses::uuid, v.package_sessions, v.billing_month, null,",

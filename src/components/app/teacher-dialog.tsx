@@ -24,6 +24,7 @@ import { useSaveTeacher } from "@/lib/catalog/queries";
 import { errorMessage } from "@/lib/students/queries";
 import { EGYPT_MOBILE } from "@/lib/students/schema";
 import type { PayModel, TeacherRow } from "@/lib/supabase/types";
+import { parsePounds, poundsText } from "@/lib/money";
 
 const ANY_BRANCH = "any";
 const MODELS: { v: PayModel; label: string }[] = [
@@ -51,8 +52,11 @@ export function TeacherDialog({
   const [phone, setPhone] = useState(initial?.phone ?? "");
   const [branchId, setBranchId] = useState(initial?.branch_id ?? ANY_BRANCH);
   const [model, setModel] = useState<PayModel>(initial?.pay_model ?? "percentage");
+  // Percent for percentage pay, otherwise pounds (the row holds piastres).
   const [value, setValue] = useState(
-    String((initial?.pay_model === "percentage" ? initial.pay_percent : initial?.pay_amount) ?? 40),
+    initial?.pay_model === "percentage" || !initial
+      ? String(initial?.pay_percent ?? 40)
+      : poundsText(initial.pay_amount ?? 0),
   );
   const [error, setError] = useState("");
   const dir = lang === "ar" ? "rtl" : "ltr";
@@ -60,7 +64,7 @@ export function TeacherDialog({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
-    const n = Number(value);
+    const n = model === "percentage" ? Number(value) : parsePounds(value);
     if (name.trim().length < 2) return setError(t("Enter the teacher's name."));
     if (phone && !EGYPT_MOBILE.test(phone))
       return setError(t("Enter an 11-digit Egyptian mobile number."));

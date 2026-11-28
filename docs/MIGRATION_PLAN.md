@@ -28,7 +28,7 @@ blocks edits even for the table owner (only Pending → Completed).
 ## 2. Where each calculation should live
 
 **Pure TypeScript (keep and test as the specification, used for instant UI previews):**
-- `sessionOutcome`, `unitPrice`, `packageRemaining` (`billing.ts`): Attendance shows the charge before
+- `sessionOutcome`, `packageSessionPiastres`, `packageRemaining` (`billing.ts`): Attendance shows the charge before
   approval, so this must run in the browser.
 - `teacherPayout` (`finance.ts`): payout statement preview.
 - `periodFilter`, `comparisonFilter`, `monthEnd`, `prevMonth` (`ledger.ts`), `cairoToday`, `reportingMonths`
@@ -55,7 +55,7 @@ run in `billing.test.ts` and in `ledger-db.test.ts` on PGlite.
    date instead (verified audit defect). The two definitions disagree today; the demo engine should follow.
 3. **Double posting.** `finalizeSession` skips students who already have a linked entry in *this tab's*
    array. Two devices finalizing at once both post. The DB unique index `ledger_session_posting_idx` prevents it.
-4. **Package price rounding.** TS `unitPrice` rounds to whole pounds (1200/7 → 171); SQL keeps piastres (171.43).
+4. **Package price rounding.** Resolved 28 Nov: integer piastres everywhere; n per-session charges add up exactly to the package price.
 5. **Floating-point money.** Sums in `computeMetrics` use JS numbers; with fractional amounts totals can
    drift by a piastre. DB uses `numeric(12,2)`.
 6. **Client clock.** Every date comes from the browser (`todayIso`). The DB refuses future dates against
@@ -92,7 +92,7 @@ run in `billing.test.ts` and in `ledger-db.test.ts` on PGlite.
    original from its month (current demo).
 5. **Monthly fees.** Post on the 1st for every active enrollment, on enrollment day, or when the front desk
    collects? Prorate mid-month joins?
-6. **Package unit price.** Keep piastres (SQL) or whole pounds (current TS)?
+6. **Package unit price.** Resolved: integer piastres, last session of each run takes the remainder.
 7. **Arabic.** CLAUDE.md wants Arabic as the default and Egyptian-dialect copy; the app defaults to English
    and its console Arabic is formal (the landing page is in dialect). Switch both?
 8. **Undo vs confirm.** The 10-second Undo on money writes a reversal immediately. Should an undone payment

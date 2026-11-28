@@ -9,6 +9,9 @@ create table public.sessions (
   center_id uuid not null references public.centers (id) on delete cascade,
   class_id uuid not null,
   session_date date not null,
+  -- Who taught it: the class's teacher by default, changeable while draft (substitutes). Teacher pay and the
+  -- teacher's own access follow this, never the class's current teacher.
+  teacher_id uuid,
   status text not null default 'draft' check (status in ('draft', 'approved')),
   approved_at timestamptz,
   approved_by uuid references auth.users (id) on delete set null,
@@ -17,13 +20,16 @@ create table public.sessions (
   unique (class_id, session_date),
   unique (id, center_id),
   foreign key (class_id, center_id) references public.classes (id, center_id),
+  foreign key (teacher_id, center_id) references public.teachers (id, center_id),
   check ((status = 'approved') = (approved_at is not null))
 );
 create index sessions_center_date_idx on public.sessions (center_id, session_date);
+create index sessions_teacher_idx on public.sessions (teacher_id, session_date);
 
--- Who may open, mark and approve a session of a class on a date:
--- owner and accountant any day; front desk today only; teachers and assistants for their own classes.
-create function public.can_mark_session(p_class uuid, p_date date)
+-- Who may open, mark and approve a session of a class on a date, taught by a teacher:
+-- owner and accountant any day; front desk today only; a teacher the sessions they teach; an assistant the
+-- sessions taught by teachers they are linked to.
+create function public.can_mark_session(p_class uuid, p_date date, p_teacher uuid)
 returns boolean
 language sql
 stable
@@ -37,7 +43,7 @@ as $$
      where c.id = p_class
        and (m.role in ('owner', 'accountant')
             or (m.role = 'front_desk' and p_date = public.cairo_today())
-            or (m.role in ('teacher', 'assistant') and public.can_see_class(c.id)))
+            or (m.role in ('teacher', 'assistant') and p_teacher is not null and public.can_see_teacher(p_teacher)))
   );
 $$;
 
@@ -48,10 +54,12 @@ stable
 security definer
 set search_path = public
 as $$
-  select exists (select 1 from public.sessions s where s.id = p_session and public.can_mark_session(s.class_id, s.session_date));
+  select exists (select 1 from public.sessions s
+                  where s.id = p_session and public.can_mark_session(s.class_id, s.session_date, s.teacher_id));
 $$;
 
--- Sessions are opened on or before today, never in the future.
+-- New sessions: never in the future; the teacher defaults to the class's teacher.
+-- Changes: only while draft (the teacher, for a substitute); approved sessions are frozen.
 create function public.sessions_guard()
 returns trigger
 language plpgsql
@@ -59,13 +67,42 @@ security definer
 set search_path = public
 as $$
 begin
-  if new.session_date > public.cairo_today() then
-    raise exception 'A session cannot be in the future' using errcode = '22023';
+  if tg_op = 'INSERT' then
+    if new.session_date > public.cairo_today() then
+      raise exception 'A session cannot be in the future' using errcode = '22023';
+    end if;
+    if new.teacher_id is null then
+      new.teacher_id := (select c.teacher_id from public.classes c where c.id = new.class_id);
+    end if;
+  elsif old.status = 'approved' then
+    raise exception 'This session is approved; its teacher can no longer change' using errcode = '55000';
   end if;
   return new;
 end;
 $$;
-create trigger sessions_guard before insert on public.sessions for each row execute function public.sessions_guard();
+create trigger sessions_guard before insert or update on public.sessions for each row execute function public.sessions_guard();
+
+-- Teachers and assistants also see a class they (or their teacher) taught a session of, e.g. as a substitute,
+-- so they can take its register.
+create or replace function public.can_see_class(p_class uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+      from public.classes c
+      join public.memberships m on m.center_id = c.center_id and m.user_id = auth.uid()
+     where c.id = p_class
+       and (m.role in ('owner', 'accountant', 'front_desk')
+            or (m.role in ('teacher', 'assistant') and (
+                  (c.teacher_id is not null and public.can_see_teacher(c.teacher_id))
+                  or exists (select 1 from public.sessions s
+                              where s.class_id = c.id and s.teacher_id is not null and public.can_see_teacher(s.teacher_id)))))
+  );
+$$;
 
 -- ---------------------------------------------------------------------------
 -- Attendance
@@ -167,8 +204,8 @@ as $$
             or (m.role in ('teacher', 'assistant') and (
                   exists (select 1 from public.enrollments e
                            where e.student_id = s.id and e.status = 'active' and public.can_see_class(e.class_id))
-                  or exists (select 1 from public.attendance a join public.sessions ss on ss.id = a.session_id
-                              where a.student_id = s.id and public.can_see_class(ss.class_id)))))
+                  or exists (select 1 from public.attendance a
+                              where a.student_id = s.id and public.can_see_session(a.session_id)))))
   );
 $$;
 
@@ -238,9 +275,16 @@ alter table public.guardians enable row level security;
 
 -- Sessions: front desk sees today's; teachers and assistants their classes'; owner and accountant all.
 create policy sessions_select on public.sessions for select to authenticated
-  using (public.can_mark_session(class_id, session_date));
+  using (public.can_mark_session(class_id, session_date, teacher_id));
 create policy sessions_insert on public.sessions for insert to authenticated
-  with check (public.can_mark_session(class_id, session_date) and status = 'draft');
+  with check (public.can_mark_session(class_id, session_date, teacher_id) and status = 'draft');
+-- Assigning a substitute: owner and accountant any session, front desk today's. The sessions_guard trigger refuses
+-- the change once the session is approved (an explicit error rather than a silently skipped row).
+create policy sessions_update on public.sessions for update to authenticated
+  using (public.has_center_role(center_id, array['owner', 'accountant'])
+         or (public.has_center_role(center_id, array['front_desk']) and session_date = public.cairo_today()))
+  with check (public.has_center_role(center_id, array['owner', 'accountant'])
+         or (public.has_center_role(center_id, array['front_desk']) and session_date = public.cairo_today()));
 
 create policy attendance_select on public.attendance for select to authenticated
   using (public.can_see_session(session_id));
@@ -262,7 +306,8 @@ create policy guardians_delete on public.guardians for delete to authenticated
 
 revoke all on table public.sessions, public.attendance, public.guardians from public, anon, authenticated;
 grant select on table public.sessions, public.attendance, public.guardians to authenticated;
-grant insert (id, center_id, class_id, session_date) on table public.sessions to authenticated;
+grant insert (id, center_id, class_id, session_date, teacher_id) on table public.sessions to authenticated;
+grant update (teacher_id) on table public.sessions to authenticated;
 grant insert (id, center_id, session_id, student_id, enrollment_id, status) on table public.attendance to authenticated;
 grant update (status) on table public.attendance to authenticated;
 grant delete on table public.attendance to authenticated;
@@ -270,12 +315,12 @@ grant insert (id, center_id, student_id, name, phone, relation, is_primary) on t
 grant update (name, phone, relation, is_primary) on table public.guardians to authenticated;
 grant delete on table public.guardians to authenticated;
 
-revoke all on function public.can_mark_session(uuid, date) from public, anon;
+revoke all on function public.can_mark_session(uuid, date, uuid) from public, anon;
 revoke all on function public.can_see_session(uuid) from public, anon;
 revoke all on function public.can_see_student(uuid) from public, anon;
 revoke all on function public.sessions_guard() from public, anon, authenticated;
 revoke all on function public.attendance_prepare() from public, anon, authenticated;
 revoke all on function public.students_sync_primary_guardian() from public, anon, authenticated;
-grant execute on function public.can_mark_session(uuid, date) to authenticated;
+grant execute on function public.can_mark_session(uuid, date, uuid) to authenticated;
 grant execute on function public.can_see_session(uuid) to authenticated;
 grant execute on function public.can_see_student(uuid) to authenticated;

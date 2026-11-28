@@ -27,14 +27,18 @@ const num = (v: number | string | null | undefined) => (v == null ? 0 : Number(v
 export function ruleFromColumns(c: RuleColumns): BillingRule | null {
   switch (c.rule_kind) {
     case "monthly":
-      return { kind: "monthly", fee: num(c.fee) };
+      return { kind: "monthly", fee: num(c.fee_piastres) };
     case "per_session":
-      return { kind: "per_session", rate: num(c.session_rate), chargeNoShow: !!c.charge_no_show };
+      return {
+        kind: "per_session",
+        rate: num(c.session_rate_piastres),
+        chargeNoShow: !!c.charge_no_show,
+      };
     case "package":
       return {
         kind: "package",
         sessions: num(c.package_sessions),
-        price: num(c.package_price),
+        price: num(c.package_price_piastres),
         countNoShow: !!c.count_no_show,
       };
     default:
@@ -46,27 +50,27 @@ export function ruleFromColumns(c: RuleColumns): BillingRule | null {
 export function columnsFromRule(r: BillingRule | null): RuleColumns {
   const empty: RuleColumns = {
     rule_kind: null,
-    fee: null,
-    session_rate: null,
+    fee_piastres: null,
+    session_rate_piastres: null,
     charge_no_show: null,
     package_sessions: null,
-    package_price: null,
+    package_price_piastres: null,
     count_no_show: null,
   };
   if (!r) return empty;
-  if (r.kind === "monthly") return { ...empty, rule_kind: "monthly", fee: r.fee };
+  if (r.kind === "monthly") return { ...empty, rule_kind: "monthly", fee_piastres: r.fee };
   if (r.kind === "per_session")
     return {
       ...empty,
       rule_kind: "per_session",
-      session_rate: r.rate,
+      session_rate_piastres: r.rate,
       charge_no_show: r.chargeNoShow,
     };
   return {
     ...empty,
     rule_kind: "package",
     package_sessions: r.sessions,
-    package_price: r.price,
+    package_price_piastres: r.price,
     count_no_show: r.countNoShow,
   };
 }
@@ -226,7 +230,7 @@ export function withCurrentPay(
     return {
       ...t,
       pay_model: rule ? MODEL[rule.kind] : "percentage",
-      pay_amount: rule?.amount ?? null,
+      pay_amount: rule?.amount_piastres ?? null,
       pay_percent: rule ? rule.percent : 0,
     };
   });

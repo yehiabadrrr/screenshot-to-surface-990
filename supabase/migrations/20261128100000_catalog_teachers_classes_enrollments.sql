@@ -68,7 +68,7 @@ create table public.teacher_pay_rules (
   teacher_id uuid not null,
   kind text not null check (kind in ('percentage', 'per_present_student', 'per_session', 'fixed_monthly')),
   -- EGP for per_present_student, per_session and fixed_monthly; percent of collections for percentage.
-  amount numeric(12, 2) check (amount is null or amount >= 0),
+  amount_piastres bigint check (amount_piastres is null or amount_piastres >= 0),
   percent numeric(5, 2) check (percent is null or (percent >= 0 and percent <= 100)),
   effective_from date not null default public.cairo_today(),
   created_by uuid default auth.uid() references auth.users (id) on delete set null,
@@ -76,7 +76,7 @@ create table public.teacher_pay_rules (
   unique (teacher_id, effective_from),
   foreign key (teacher_id, center_id) references public.teachers (id, center_id) on delete cascade,
   check ((kind = 'percentage') = (percent is not null)),
-  check ((kind <> 'percentage') = (amount is not null))
+  check ((kind <> 'percentage') = (amount_piastres is not null))
 );
 
 -- ---------------------------------------------------------------------------
@@ -95,11 +95,11 @@ create table public.classes (
   capacity integer not null default 30 check (capacity between 1 and 1000),
   -- Billing model: monthly (fee) | per_session (session_rate, charge_no_show) | package (package_sessions, package_price, count_no_show)
   rule_kind text not null default 'monthly' check (rule_kind in ('monthly', 'per_session', 'package')),
-  fee numeric(12, 2) check (fee is null or fee >= 0),
-  session_rate numeric(12, 2) check (session_rate is null or session_rate > 0),
+  fee_piastres bigint check (fee_piastres is null or fee_piastres >= 0),
+  session_rate_piastres bigint check (session_rate_piastres is null or session_rate_piastres > 0),
   charge_no_show boolean not null default false,
   package_sessions integer check (package_sessions is null or package_sessions between 1 and 200),
-  package_price numeric(12, 2) check (package_price is null or package_price > 0),
+  package_price_piastres bigint check (package_price_piastres is null or package_price_piastres > 0),
   count_no_show boolean not null default false,
   active boolean not null default true,
   created_by uuid default auth.uid() references auth.users (id) on delete set null,
@@ -110,9 +110,9 @@ create table public.classes (
   foreign key (branch_id, center_id) references public.branches (id, center_id),
   foreign key (teacher_id, center_id) references public.teachers (id, center_id),
   check (
-    (rule_kind = 'monthly' and fee is not null)
-    or (rule_kind = 'per_session' and session_rate is not null)
-    or (rule_kind = 'package' and package_sessions is not null and package_price is not null)
+    (rule_kind = 'monthly' and fee_piastres is not null)
+    or (rule_kind = 'per_session' and session_rate_piastres is not null)
+    or (rule_kind = 'package' and package_sessions is not null and package_price_piastres is not null)
   )
 );
 create index classes_center_idx on public.classes (center_id, active);
@@ -174,11 +174,11 @@ create table public.enrollments (
   ended_on date,
   -- Override; all null = the class rule applies.
   rule_kind text check (rule_kind is null or rule_kind in ('monthly', 'per_session', 'package')),
-  fee numeric(12, 2) check (fee is null or fee >= 0),
-  session_rate numeric(12, 2) check (session_rate is null or session_rate > 0),
+  fee_piastres bigint check (fee_piastres is null or fee_piastres >= 0),
+  session_rate_piastres bigint check (session_rate_piastres is null or session_rate_piastres > 0),
   charge_no_show boolean,
   package_sessions integer check (package_sessions is null or package_sessions between 1 and 200),
-  package_price numeric(12, 2) check (package_price is null or package_price > 0),
+  package_price_piastres bigint check (package_price_piastres is null or package_price_piastres > 0),
   count_no_show boolean,
   created_by uuid default auth.uid() references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
@@ -189,9 +189,9 @@ create table public.enrollments (
   check ((status = 'ended') = (ended_on is not null)),
   check (
     rule_kind is null
-    or (rule_kind = 'monthly' and fee is not null)
-    or (rule_kind = 'per_session' and session_rate is not null and charge_no_show is not null)
-    or (rule_kind = 'package' and package_sessions is not null and package_price is not null and count_no_show is not null)
+    or (rule_kind = 'monthly' and fee_piastres is not null)
+    or (rule_kind = 'per_session' and session_rate_piastres is not null and charge_no_show is not null)
+    or (rule_kind = 'package' and package_sessions is not null and package_price_piastres is not null and count_no_show is not null)
   )
 );
 create unique index enrollments_active_idx on public.enrollments (student_id, class_id) where status = 'active';
@@ -370,20 +370,20 @@ grant select on table public.teachers, public.teacher_pay_rules, public.classes,
 grant insert (id, center_id, branch_id, user_id, name, subject, phone, active) on table public.teachers to authenticated;
 grant update (branch_id, user_id, name, subject, phone, active) on table public.teachers to authenticated;
 
-grant insert (center_id, teacher_id, kind, amount, percent, effective_from) on table public.teacher_pay_rules to authenticated;
-grant update (kind, amount, percent) on table public.teacher_pay_rules to authenticated;
+grant insert (center_id, teacher_id, kind, amount_piastres, percent, effective_from) on table public.teacher_pay_rules to authenticated;
+grant update (kind, amount_piastres, percent) on table public.teacher_pay_rules to authenticated;
 
-grant insert (id, center_id, branch_id, teacher_id, name, subject, grade, kind, capacity, rule_kind, fee, session_rate,
-  charge_no_show, package_sessions, package_price, count_no_show, active) on table public.classes to authenticated;
-grant update (branch_id, teacher_id, name, subject, grade, kind, capacity, rule_kind, fee, session_rate, charge_no_show,
-  package_sessions, package_price, count_no_show, active) on table public.classes to authenticated;
+grant insert (id, center_id, branch_id, teacher_id, name, subject, grade, kind, capacity, rule_kind, fee_piastres, session_rate_piastres,
+  charge_no_show, package_sessions, package_price_piastres, count_no_show, active) on table public.classes to authenticated;
+grant update (branch_id, teacher_id, name, subject, grade, kind, capacity, rule_kind, fee_piastres, session_rate_piastres, charge_no_show,
+  package_sessions, package_price_piastres, count_no_show, active) on table public.classes to authenticated;
 
 grant insert (center_id, class_id, weekday, start_time, duration_minutes) on table public.class_schedules to authenticated;
 grant delete on table public.class_schedules to authenticated;
 
-grant insert (id, center_id, student_id, class_id, started_on, rule_kind, fee, session_rate, charge_no_show,
-  package_sessions, package_price, count_no_show) on table public.enrollments to authenticated;
-grant update (status, ended_on, rule_kind, fee, session_rate, charge_no_show, package_sessions, package_price, count_no_show)
+grant insert (id, center_id, student_id, class_id, started_on, rule_kind, fee_piastres, session_rate_piastres, charge_no_show,
+  package_sessions, package_price_piastres, count_no_show) on table public.enrollments to authenticated;
+grant update (status, ended_on, rule_kind, fee_piastres, session_rate_piastres, charge_no_show, package_sessions, package_price_piastres, count_no_show)
   on table public.enrollments to authenticated;
 
 grant insert (center_id, user_id, teacher_id) on table public.assistant_teachers to authenticated;

@@ -18,6 +18,7 @@ import type { LedgerEntry } from "@/lib/ledger";
 import { useLedger } from "@/lib/ledger-store";
 import { useI18n } from "@/lib/i18n";
 import { egp } from "@/lib/format";
+import { parsePounds } from "@/lib/money";
 import { shortDateL } from "@/lib/l10n";
 import { cn } from "@/lib/utils";
 
@@ -73,7 +74,7 @@ export function CorrectEntryDialog({
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
-              const n = Number(amount);
+              const n = parsePounds(amount);
               if (!reason.trim()) return setError(t("A reason is required."));
               if (mode === "adjust" && !(n > 0)) return setError(t("Enter the corrected amount."));
               if (mode === "adjust" && n === entry.amount)

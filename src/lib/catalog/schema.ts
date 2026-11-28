@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { EGYPT_MOBILE } from "@/lib/students/schema";
 
-/** Same rules as the database CHECK constraints (migration 20261127110000). */
-const money = z.number().finite().min(0).max(10_000_000);
-const positiveMoney = z.number().finite().gt(0).max(10_000_000);
+/** Integer piastres (src/lib/money.ts); same rules as the database CHECK constraints (migration 20261128100000). */
+const money = z.number().int().min(0).max(1_000_000_000);
+const positiveMoney = z.number().int().gt(0).max(1_000_000_000);
 
 export const billingRuleInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("monthly"), fee: money }),

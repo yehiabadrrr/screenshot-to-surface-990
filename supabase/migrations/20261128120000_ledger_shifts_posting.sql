@@ -20,14 +20,14 @@ create table public.shifts (
   opened_by uuid not null default auth.uid() references auth.users (id),
   opened_at timestamptz not null default now(),
   closed_at timestamptz,
-  counted_cash numeric(12, 2) check (counted_cash is null or counted_cash >= 0),
+  counted_cash_piastres bigint check (counted_cash_piastres is null or counted_cash_piastres >= 0),
   -- Computed from the ledger when the shift closes: cash in − cash out recorded in this shift.
-  expected_cash numeric(12, 2),
+  expected_cash_piastres bigint,
   note text check (note is null or char_length(note) <= 300),
   unique (id, center_id),
   foreign key (branch_id, center_id) references public.branches (id, center_id),
-  check ((closed_at is null) = (counted_cash is null)),
-  check ((closed_at is null) = (expected_cash is null))
+  check ((closed_at is null) = (counted_cash_piastres is null)),
+  check ((closed_at is null) = (expected_cash_piastres is null))
 );
 -- One open shift per person per center.
 create unique index shifts_one_open_idx on public.shifts (center_id, opened_by) where closed_at is null;
@@ -59,7 +59,7 @@ create table public.ledger_entries (
   shift_id uuid,
   branch_id uuid not null,
   business_date date not null default public.cairo_today(),
-  amount numeric(12, 2) not null check (amount >= 0),
+  amount_piastres bigint not null check (amount_piastres >= 0),
   method text check (method is null or method in ('cash', 'instapay', 'wallet', 'fawry', 'bank')),
   reference text check (reference is null or char_length(reference) <= 60),
   note text check (note is null or char_length(note) <= 300),
@@ -73,6 +73,8 @@ create table public.ledger_entries (
   payout_month date check (payout_month is null or extract(day from payout_month) = 1),
   -- True for the one entry an approval posts per (session, student).
   session_posting boolean not null default false,
+  -- On an invoice: a session charged at the package's per-session price because the package was used up.
+  package_overage boolean not null default false,
   -- Null only for entries posted by the system (scheduled monthly invoices, seed data).
   created_by uuid default auth.uid() references auth.users (id),
   created_by_name text not null default '' check (char_length(created_by_name) <= 120),
@@ -87,8 +89,8 @@ create table public.ledger_entries (
   foreign key (branch_id, center_id) references public.branches (id, center_id),
   foreign key (reverses_entry_id, center_id) references public.ledger_entries (id, center_id),
   check ((type = 'reversal') = (reverses_entry_id is not null)),
-  check (type in ('package_use', 'reversal') or amount > 0),
-  check (type <> 'package_use' or amount = 0),
+  check (type in ('package_use', 'reversal') or amount_piastres > 0),
+  check (type <> 'package_use' or amount_piastres = 0),
   check (type not in ('payment', 'refund', 'teacher_payout') or method is not null),
   check (type not in ('refund', 'discount', 'reversal') or char_length(btrim(coalesce(reason, ''))) > 0),
   -- Student money has a student; a teacher payout has a teacher and no student. Reversals copy the original.
@@ -98,7 +100,8 @@ create table public.ledger_entries (
   check (package_sessions is null or type = 'invoice'),
   check (billing_month is null or type = 'invoice'),
   check (payout_month is null or type = 'teacher_payout'),
-  check (not session_posting or (session_id is not null and type in ('invoice', 'package_use')))
+  check (not session_posting or (session_id is not null and type in ('invoice', 'package_use'))),
+  check (not package_overage or (type = 'invoice' and session_id is not null))
 );
 create unique index ledger_reversed_once_idx on public.ledger_entries (reverses_entry_id) where reverses_entry_id is not null;
 create unique index ledger_session_posting_idx on public.ledger_entries (session_id, student_id) where session_posting;
@@ -154,7 +157,7 @@ begin
       raise exception 'A reversal cannot be dated before the entry it reverses' using errcode = '22023';
     end if;
     -- A reversal always cancels the whole original and inherits what it is about.
-    new.amount := v_original.amount;
+    new.amount_piastres := v_original.amount_piastres;
     new.student_id := v_original.student_id;
     new.teacher_id := v_original.teacher_id;
     new.class_id := v_original.class_id;
@@ -262,7 +265,7 @@ create policy ledger_insert on public.ledger_entries for insert to authenticated
 revoke all on table public.shifts, public.ledger_entries from public, anon, authenticated;
 grant select on table public.shifts, public.ledger_entries to authenticated;
 grant insert (id, center_id, branch_id, note) on table public.shifts to authenticated;
-grant insert (id, center_id, type, student_id, teacher_id, class_id, branch_id, business_date, amount, method, reference,
+grant insert (id, center_id, type, student_id, teacher_id, class_id, branch_id, business_date, amount_piastres, method, reference,
   note, reason, reverses_entry_id, shift_id, package_sessions, billing_month, payout_month)
   on table public.ledger_entries to authenticated;
 
@@ -270,8 +273,8 @@ grant insert (id, center_id, type, student_id, teacher_id, class_id, branch_id, 
 -- Billing (mirrors sessionOutcome in src/lib/billing.ts)
 -- ---------------------------------------------------------------------------
 create type public.billing_rule as (
-  kind text, fee numeric, session_rate numeric, charge_no_show boolean,
-  package_sessions integer, package_price numeric, count_no_show boolean
+  kind text, fee_piastres bigint, session_rate_piastres bigint, charge_no_show boolean,
+  package_sessions integer, package_price_piastres bigint, count_no_show boolean
 );
 
 -- The enrollment's override, else its class's rule.
@@ -283,9 +286,9 @@ security definer
 set search_path = public
 as $$
   select case when e.rule_kind is not null
-              then row(e.rule_kind, e.fee, e.session_rate, coalesce(e.charge_no_show, false), e.package_sessions,
-                       e.package_price, coalesce(e.count_no_show, false))::public.billing_rule
-              else row(c.rule_kind, c.fee, c.session_rate, c.charge_no_show, c.package_sessions, c.package_price,
+              then row(e.rule_kind, e.fee_piastres, e.session_rate_piastres, coalesce(e.charge_no_show, false), e.package_sessions,
+                       e.package_price_piastres, coalesce(e.count_no_show, false))::public.billing_rule
+              else row(c.rule_kind, c.fee_piastres, c.session_rate_piastres, c.charge_no_show, c.package_sessions, c.package_price_piastres,
                        c.count_no_show)::public.billing_rule end
     from public.enrollments e join public.classes c on c.id = e.class_id
    where e.id = p_enrollment;
@@ -306,26 +309,55 @@ as $$
      and not exists (select 1 from public.ledger_entries r where r.reverses_entry_id = e.id);
 $$;
 
--- What a mark bills: kind 'none' | 'invoice' (amount) | 'package_use'.
+-- Sessions already charged at the package's per-session price (package used up), non-reversed.
+create function public.package_overage_count(p_student uuid, p_class uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select count(*)::integer
+    from public.ledger_entries e
+   where e.student_id = p_student and e.class_id = p_class and e.package_overage
+     and not exists (select 1 from public.ledger_entries r where r.reverses_entry_id = e.id);
+$$;
+
+-- The k-th (0-based) session charged at a package's per-session price. Every run of n such sessions adds up
+-- exactly to the package price: each is floor(price / n) piastres and the n-th takes the remainder.
+-- Mirrors packageSessionPiastres() in src/lib/billing.ts.
+create function public.package_session_piastres(p_price bigint, p_sessions integer, p_index integer)
+returns bigint
+language sql
+immutable
+set search_path = public
+as $$
+  select case when p_index % p_sessions = p_sessions - 1
+              then p_price - (p_price / p_sessions) * (p_sessions - 1)
+              else p_price / p_sessions end;
+$$;
+
+-- What a mark bills: kind 'none' | 'invoice' (amount) | 'package_use'. Mirrors sessionOutcome in src/lib/billing.ts.
 -- monthly: nothing per session. excused: nothing. per_session: present charges the rate; absent only if
 -- charge_no_show. package: present (or absent with count_no_show) uses a session; with none left it is charged
--- at the package unit price, kept to the piastre.
+-- at the package's per-session price (package_session_piastres), flagged as an overage.
 create function public.session_outcome(p_rule public.billing_rule, p_status text, p_remaining integer,
-  out kind text, out amount numeric)
+  p_overage_count integer, out kind text, out amount_piastres bigint, out overage boolean)
 language plpgsql
 immutable
 set search_path = public
 as $$
 begin
   kind := 'none';
-  amount := 0;
+  amount_piastres := 0;
+  overage := false;
   if p_status is null or p_rule.kind = 'monthly' or p_status = 'excused' then
     return;
   end if;
   if p_rule.kind = 'per_session' then
     if p_status = 'present' or p_rule.charge_no_show then
       kind := 'invoice';
-      amount := p_rule.session_rate;
+      amount_piastres := p_rule.session_rate_piastres;
     end if;
     return;
   end if;
@@ -334,7 +366,9 @@ begin
       kind := 'package_use';
     else
       kind := 'invoice';
-      amount := round(p_rule.package_price / p_rule.package_sessions, 2);
+      overage := true;
+      amount_piastres := public.package_session_piastres(p_rule.package_price_piastres, p_rule.package_sessions,
+                                                        p_overage_count);
     end if;
   end if;
 end;
@@ -360,14 +394,15 @@ begin
   v_rule := public.effective_rule(v_enrollment.id);
   select * into v_out from public.session_outcome(v_rule, p_mark.status,
     case when v_rule.kind = 'package'
-         then public.package_remaining(p_mark.student_id, v_enrollment.class_id) + p_extra_remaining else 0 end);
+         then public.package_remaining(p_mark.student_id, v_enrollment.class_id) + p_extra_remaining else 0 end,
+    public.package_overage_count(p_mark.student_id, v_enrollment.class_id));
   if v_out.kind = 'none' then
     return null;
   end if;
   insert into public.ledger_entries (center_id, type, student_id, class_id, session_id, branch_id, business_date,
-    amount, note, reason, session_posting)
+    amount_piastres, note, reason, session_posting, package_overage)
   values (p_session.center_id, v_out.kind, p_mark.student_id, v_enrollment.class_id, p_session.id, v_branch, p_date,
-    v_out.amount, p_note, p_reason, p_posting)
+    v_out.amount_piastres, p_note, p_reason, p_posting, v_out.overage)
   returning id into v_id;
   return v_id;
 end;
@@ -387,7 +422,8 @@ declare
   v_count integer := 0;
 begin
   select * into v_session from public.sessions where id = p_session for update;
-  if v_session.id is null or not public.can_mark_session(v_session.class_id, v_session.session_date) then
+  if v_session.id is null
+     or not public.can_mark_session(v_session.class_id, v_session.session_date, v_session.teacher_id) then
     raise exception 'Session not found' using errcode = '42501';
   end if;
   if v_session.status = 'approved' then
@@ -485,11 +521,12 @@ begin
   select * into v_out from public.session_outcome(v_rule, p_status,
     case when v_rule.kind = 'package'
          then public.package_remaining(p_student, v_enrollment.class_id) + case when v_linked.type = 'package_use' then 1 else 0 end
-         else 0 end);
+         else 0 end,
+    public.package_overage_count(p_student, v_enrollment.class_id) - case when v_linked.package_overage then 1 else 0 end);
 
   if not ((v_linked.id is null and v_out.kind = 'none')
           or (v_linked.type = 'package_use' and v_out.kind = 'package_use')
-          or (v_linked.type = 'invoice' and v_out.kind = 'invoice' and v_linked.amount = v_out.amount)) then
+          or (v_linked.type = 'invoice' and v_out.kind = 'invoice' and v_linked.amount_piastres = v_out.amount_piastres)) then
     if v_linked.id is not null then
       insert into public.ledger_entries (center_id, type, branch_id, business_date, reverses_entry_id, reason)
       values (v_session.center_id, 'reversal', v_linked.branch_id, public.cairo_today(), v_linked.id,
@@ -528,14 +565,14 @@ declare
 begin
   select * into v_enrollment from public.enrollments where id = p_enrollment;
   v_rule := public.effective_rule(p_enrollment);
-  if v_rule.kind <> 'monthly' or coalesce(v_rule.fee, 0) <= 0 then
+  if v_rule.kind <> 'monthly' or coalesce(v_rule.fee_piastres, 0) <= 0 then
     return null;
   end if;
   select branch_id into v_branch from public.classes where id = v_enrollment.class_id;
-  insert into public.ledger_entries (center_id, type, student_id, class_id, branch_id, business_date, amount,
+  insert into public.ledger_entries (center_id, type, student_id, class_id, branch_id, business_date, amount_piastres,
     billing_month, note)
   values (v_enrollment.center_id, 'invoice', v_enrollment.student_id, v_enrollment.class_id, v_branch, p_date,
-    v_rule.fee, p_month, 'Monthly fee ' || to_char(p_month, 'YYYY-MM'))
+    v_rule.fee_piastres, p_month, 'Monthly fee ' || to_char(p_month, 'YYYY-MM'))
   on conflict (center_id, student_id, class_id, billing_month) where billing_month is not null do nothing
   returning id into v_id;
   return v_id;
@@ -619,9 +656,9 @@ begin
     raise exception 'This enrollment is not on a package' using errcode = '22023';
   end if;
   select branch_id into v_branch from public.classes where id = v_enrollment.class_id;
-  insert into public.ledger_entries (center_id, type, student_id, class_id, branch_id, amount, package_sessions, note)
+  insert into public.ledger_entries (center_id, type, student_id, class_id, branch_id, amount_piastres, package_sessions, note)
   values (v_enrollment.center_id, 'invoice', v_enrollment.student_id, v_enrollment.class_id, v_branch,
-    v_rule.package_price, v_rule.package_sessions, 'Package · ' || v_rule.package_sessions || ' sessions')
+    v_rule.package_price_piastres, v_rule.package_sessions, 'Package · ' || v_rule.package_sessions || ' sessions')
   returning id into v_id;
   return v_id;
 end;
@@ -637,7 +674,7 @@ set search_path = public
 as $$
 declare
   v_shift public.shifts%rowtype;
-  v_expected numeric(12, 2);
+  v_expected bigint;
 begin
   select * into v_shift from public.shifts where id = p_shift for update;
   if v_shift.id is null
@@ -652,12 +689,12 @@ begin
   end if;
   select coalesce(sum(
            case coalesce(o.type, e.type) when 'payment' then 1 when 'refund' then -1 when 'teacher_payout' then -1 else 0 end
-           * case when e.type = 'reversal' then -1 else 1 end * e.amount), 0)
+           * case when e.type = 'reversal' then -1 else 1 end * e.amount_piastres), 0)
     into v_expected
     from public.ledger_entries e left join public.ledger_entries o on o.id = e.reverses_entry_id
    where e.shift_id = p_shift and e.method = 'cash';
   update public.shifts
-     set closed_at = now(), counted_cash = p_counted_cash, expected_cash = v_expected,
+     set closed_at = now(), counted_cash_piastres = p_counted_cash, expected_cash_piastres = v_expected,
          note = coalesce(nullif(btrim(p_note), ''), note)
    where id = p_shift;
   return v_expected;
@@ -677,7 +714,9 @@ revoke all on function public.ledger_entries_prepare() from public, anon, authen
 revoke all on function public.ledger_entries_immutable() from public, anon, authenticated;
 revoke all on function public.effective_rule(uuid) from public, anon, authenticated;
 revoke all on function public.package_remaining(uuid, uuid) from public, anon, authenticated;
-revoke all on function public.session_outcome(public.billing_rule, text, integer) from public, anon, authenticated;
+revoke all on function public.session_outcome(public.billing_rule, text, integer, integer) from public, anon, authenticated;
+revoke all on function public.package_overage_count(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.package_session_piastres(bigint, integer, integer) from public, anon, authenticated;
 revoke all on function public.post_mark(public.sessions, public.attendance, date, boolean, text, text, integer) from public, anon, authenticated;
 revoke all on function public.post_monthly_invoice(uuid, date, date) from public, anon, authenticated;
 revoke all on function public.enrollments_invoice_on_join() from public, anon, authenticated;

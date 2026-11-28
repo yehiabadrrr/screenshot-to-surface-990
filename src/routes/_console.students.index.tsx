@@ -1,3 +1,4 @@
+import { poundsText } from "@/lib/money";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -210,7 +211,7 @@ function StudentsPage() {
         s.grade,
         s.classIds.map(className).join(" | "),
         s.status,
-        s.balance,
+        poundsText(s.balance),
         s.attendance ?? "",
       ]),
     ]);

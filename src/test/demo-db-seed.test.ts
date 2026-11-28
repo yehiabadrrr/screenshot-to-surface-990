@@ -7,13 +7,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { balancesAsOf } from "@/lib/ledger";
-import { classes, teachers } from "@/lib/data";
+import { balancesAsOf, reversedIds } from "@/lib/ledger";
+import { classes, students, teachers } from "@/lib/data";
 import { DEMO_CENTER_ID } from "@/lib/demo-seed";
 import { SUPABASE_DIR, supabaseLikeDb } from "./pglite-supabase";
 import { buildDemoDatabaseSeedSql, seededEntries } from "./demo-db-seed";
 
 const file = path.join(SUPABASE_DIR, "seed.sql");
+type Totals = {
+  invoiced: number;
+  discounts: number;
+  paid: number;
+  refunded: number;
+  balance: number;
+};
 let db: PGlite;
 
 beforeAll(async () => {
@@ -69,18 +76,59 @@ describe("Demo Center seed (supabase/seed.sql)", () => {
     ).toBe(0);
   });
 
-  it("gives every student the same balance as the app's ledger engine", async () => {
-    const expected = balancesAsOf(seededEntries, "9999-12-31");
+  it("agrees with the app's ledger engine to the piastre for every demo student", async () => {
+    // The app's calculation (src/lib/ledger.ts): completed, non-reversed entries; money in integer piastres.
+    const rev = reversedIds(seededEntries);
+    const expected = new Map<string, Totals>();
+    for (const e of seededEntries) {
+      if (e.type === "Reversal" || e.type === "PackageUse" || rev.has(e.id)) continue;
+      const t = expected.get(e.studentId) ?? {
+        invoiced: 0,
+        discounts: 0,
+        paid: 0,
+        refunded: 0,
+        balance: 0,
+      };
+      if (e.type === "Charge") t.invoiced += e.amount;
+      if (e.type === "Discount") t.discounts += e.amount;
+      if (e.type === "Payment") t.paid += e.amount;
+      if (e.type === "Refund") t.refunded += e.amount;
+      expected.set(e.studentId, t);
+    }
+    const engine = balancesAsOf(seededEntries, "9999-12-31");
+    for (const [code, t] of expected) {
+      t.balance = t.invoiced - t.discounts - t.paid + t.refunded;
+      expect(t.balance, code).toBe(engine.get(code) ?? 0);
+    }
+
     const rows = (
-      await db.query<{ code: string; balance: string }>(
-        `select s.student_code as code, b.balance::text as balance
+      await db.query<Record<keyof Totals, string> & { code: string }>(
+        `select s.student_code as code, b.invoiced_piastres::text as invoiced, b.discounts_piastres::text as discounts,
+                b.paid_piastres::text as paid, b.refunded_piastres::text as refunded, b.balance_piastres::text as balance
            from public.student_balances b join public.students s on s.id = b.student_id
           where b.center_id = $1`,
         [DEMO_CENTER_ID],
       )
     ).rows;
-    const actual = new Map(rows.map((r) => [r.code, Number(r.balance)]));
-    for (const [code, balance] of expected) expect(actual.get(code) ?? 0, code).toBe(balance);
-    for (const [code, balance] of actual) expect(expected.get(code) ?? 0, code).toBe(balance);
+    const actual = new Map(
+      rows.map((r) => [
+        r.code,
+        {
+          invoiced: Number(r.invoiced),
+          discounts: Number(r.discounts),
+          paid: Number(r.paid),
+          refunded: Number(r.refunded),
+          balance: Number(r.balance),
+        },
+      ]),
+    );
+    const zero: Totals = { invoiced: 0, discounts: 0, paid: 0, refunded: 0, balance: 0 };
+    for (const st of students) {
+      const want = expected.get(st.id) ?? zero;
+      const have = actual.get(st.id) ?? zero;
+      expect(have, st.id).toEqual(want);
+      for (const v of Object.values(have)) expect(Number.isInteger(v), st.id).toBe(true);
+    }
+    expect(students).toHaveLength(300);
   });
 });

@@ -98,7 +98,7 @@ function ReceiptPreview() {
         </span>
       </div>
       <div className="mt-3 text-metric font-medium text-foreground num">
-        <bdi>{formatMoney(850, lang)}</bdi>
+        <bdi>{formatMoney(85000, lang)}</bdi>
       </div>
       <div className="mt-4 space-y-2 border-t border-dashed pt-4 text-xs">
         <div className="flex justify-between gap-3">

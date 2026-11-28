@@ -44,11 +44,11 @@ const cls = (id: string, code: string, extra: Partial<ClassRow> = {}): ClassRow 
   kind: "Tutoring",
   capacity: 30,
   rule_kind: "monthly",
-  fee: 450,
-  session_rate: null,
+  fee_piastres: 45000,
+  session_rate_piastres: null,
   charge_no_show: false,
   package_sessions: null,
-  package_price: null,
+  package_price_piastres: null,
   count_no_show: false,
   active: true,
   created_at: stamp,
@@ -68,11 +68,11 @@ const enr = (
   started_on: "2026-11-27",
   ended_on: null,
   rule_kind: null,
-  fee: null,
-  session_rate: null,
+  fee_piastres: null,
+  session_rate_piastres: null,
   charge_no_show: null,
   package_sessions: null,
-  package_price: null,
+  package_price_piastres: null,
   count_no_show: null,
   created_at: stamp,
   updated_at: stamp,
@@ -82,23 +82,23 @@ const enr = (
 describe("catalog model", () => {
   it("round-trips every billing rule through database columns", () => {
     const rules: BillingRule[] = [
-      { kind: "monthly", fee: 450 },
-      { kind: "per_session", rate: 80, chargeNoShow: true },
-      { kind: "package", sessions: 8, price: 1200, countNoShow: false },
+      { kind: "monthly", fee: 45000 },
+      { kind: "per_session", rate: 8000, chargeNoShow: true },
+      { kind: "package", sessions: 8, price: 120000, countNoShow: false },
     ];
     for (const r of rules) {
       expect(ruleFromColumns(columnsFromRule(r))).toEqual(r);
       expect(ruleFromColumns(classColumnsFromRule(r))).toEqual(r);
     }
     expect(ruleFromColumns(columnsFromRule(null))).toBeNull();
-    // Postgres numeric can arrive as a string; it is read as a number.
+    // A bigint can arrive as a string; it is read as a number of piastres.
     expect(
       ruleFromColumns({
         ...columnsFromRule(null),
         rule_kind: "monthly",
-        fee: "450.50" as unknown as number,
+        fee_piastres: "45050" as unknown as number,
       }),
-    ).toEqual({ kind: "monthly", fee: 450.5 });
+    ).toEqual({ kind: "monthly", fee: 45050 });
   });
   it("builds classes, schedules, per-student overrides and active enrollments by code", () => {
     const schedules: ScheduleRow[] = [
@@ -125,7 +125,11 @@ describe("catalog model", () => {
         classes: [cls("k1", "C-101"), cls("k2", "C-102", { active: false })],
         schedules,
         enrollments: [
-          enr("st1", "k1", { rule_kind: "per_session", session_rate: 70, charge_no_show: true }),
+          enr("st1", "k1", {
+            rule_kind: "per_session",
+            session_rate_piastres: 7000,
+            charge_no_show: true,
+          }),
           enr("st2", "k1"),
           enr("st2", "k2"),
           enr("st3", "k1", { status: "ended", ended_on: "2026-11-20" }),
@@ -146,9 +150,9 @@ describe("catalog model", () => {
       enrolled: 2,
       teacherId: "t1",
     });
-    expect(cat.classRules["C-101"]).toEqual({ kind: "monthly", fee: 450 });
+    expect(cat.classRules["C-101"]).toEqual({ kind: "monthly", fee: 45000 });
     expect(cat.enrollmentRules).toEqual({
-      "S-1001|C-101": { kind: "per_session", rate: 70, chargeNoShow: true },
+      "S-1001|C-101": { kind: "per_session", rate: 7000, chargeNoShow: true },
     });
     expect(cat.classCodesByStudent.get("st2")).toEqual(["C-101"]); // enrollment in an inactive class is not shown
     expect(cat.classCodesByStudent.has("st3")).toBe(false); // ended
@@ -178,7 +182,7 @@ describe("withCurrentPay", () => {
       center_id: "c",
       teacher_id: "t1",
       kind,
-      amount,
+      amount_piastres: amount,
       percent,
       effective_from: from,
       created_at: stamp,
@@ -188,16 +192,16 @@ describe("withCurrentPay", () => {
   it("uses the latest rule effective on or before today", () => {
     const rules = [
       rule("percentage", "2026-01-01", null, 40),
-      rule("per_present_student", "2026-11-01", 25, null),
-      rule("fixed_monthly", "2026-12-01", 9000, null),
+      rule("per_present_student", "2026-11-01", 2500, null),
+      rule("fixed_monthly", "2026-12-01", 900000, null),
     ];
     expect(withCurrentPay([row], rules, "2026-11-28")[0]).toMatchObject({
       pay_model: "per_student",
-      pay_amount: 25,
+      pay_amount: 2500,
     });
     expect(withCurrentPay([row], rules, "2026-12-01")[0]).toMatchObject({
       pay_model: "monthly",
-      pay_amount: 9000,
+      pay_amount: 900000,
     });
   });
   it("a teacher without a rule gets 0% (no invented payout)", () => {

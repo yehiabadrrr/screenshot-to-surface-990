@@ -66,6 +66,7 @@ Repeat with the production project ref once the test project passes the live RLS
 | `01_tenant_isolation.test.sql` | Members see and write only their own center; cross-center references fail; anon has no access |
 | `02_role_limits.test.sql` | Front desk, assistant, teacher, accountant and owner limits; approval and amendment; makeups |
 | `03_ledger_append_only.test.sql` | UPDATE, DELETE and TRUNCATE on `ledger_entries` fail for every role, the table owner included; reversal rules; retries |
+| `04_session_teacher_pay.test.sql` | Pay and access follow `sessions.teacher_id`: a substitute is paid for the session; changing a class's teacher does not move past sessions' pay |
 
 Each file builds its own fixture inside a transaction and rolls back.
 

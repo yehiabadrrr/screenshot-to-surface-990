@@ -4,7 +4,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # step-* branches carry database milestones that must pass before they reach main (Lovable deploys main).
+    branches: [main, "step-*"]
   pull_request:
 
 jobs:

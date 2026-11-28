@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/select";
 import type { BillingRule } from "@/lib/billing";
 import { useI18n } from "@/lib/i18n";
+import { parsePounds, pounds, poundsText } from "@/lib/money";
 
 export function RuleEditor({
   value,
@@ -22,12 +23,14 @@ export function RuleEditor({
 }) {
   const { t } = useI18n();
   const num = (s: string) => Number(s.replace(/\D/g, "")) || 0;
+  /** Money fields take whole pounds and hold piastres. */
+  const money = (s: string) => parsePounds(s.replace(/\D/g, ""));
   const setKind = (k: string) => {
     if (k === "monthly") onChange({ kind: "monthly", fee: fallbackFee });
     if (k === "per_session")
       onChange({
         kind: "per_session",
-        rate: Math.round(fallbackFee / 8 / 5) * 5 || 50,
+        rate: pounds(Math.round(fallbackFee / 100 / 8 / 5) * 5 || 50),
         chargeNoShow: false,
       });
     if (k === "package")
@@ -53,8 +56,8 @@ export function RuleEditor({
           <Label>{t("Monthly fee (EGP)")}</Label>
           <Input
             inputMode="numeric"
-            value={value.fee}
-            onChange={(e) => onChange({ ...value, fee: num(e.target.value) })}
+            value={poundsText(value.fee)}
+            onChange={(e) => onChange({ ...value, fee: money(e.target.value) })}
           />
         </div>
       )}
@@ -64,8 +67,8 @@ export function RuleEditor({
             <Label>{t("Rate per session (EGP)")}</Label>
             <Input
               inputMode="numeric"
-              value={value.rate}
-              onChange={(e) => onChange({ ...value, rate: num(e.target.value) })}
+              value={poundsText(value.rate)}
+              onChange={(e) => onChange({ ...value, rate: money(e.target.value) })}
             />
           </div>
           <label className="flex items-center gap-2 self-end pb-2 text-sm">
@@ -91,8 +94,8 @@ export function RuleEditor({
             <Label>{t("Package price (EGP)")}</Label>
             <Input
               inputMode="numeric"
-              value={value.price}
-              onChange={(e) => onChange({ ...value, price: num(e.target.value) })}
+              value={poundsText(value.price)}
+              onChange={(e) => onChange({ ...value, price: money(e.target.value) })}
             />
           </div>
           <label className="flex items-center gap-2 text-sm sm:col-span-2">

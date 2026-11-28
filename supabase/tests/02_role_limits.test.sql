@@ -7,10 +7,10 @@ select plan(58);
 -- ---------------------------------------------------------------------------
 -- Fixture (as the table owner, before switching to API roles)
 --   Center A: owner, accountant, front desk, assistant (linked to Teacher One), two teachers.
---     C1 Physics, Teacher One, per session 100 · C2 Chemistry, Teacher Two, monthly 500
---     S1 enrolled in C1 · S2 enrolled in C2 (joining today invoices 500)
+--     C1 Physics, Teacher One, per session 100 EGP · C2 Chemistry, Teacher Two, monthly 500 EGP
+--     S1 enrolled in C1 · S2 enrolled in C2 (joining today invoices 500 EGP)
 --     Sessions: C1 today (S1 present), C1 yesterday, C2 today. Payouts to both teachers. Accountant's shift.
---   Center B: owner; CB Math monthly 300; SB enrolled in CB; a session today.
+--   Center B: owner; CB Math monthly 300 EGP; SB enrolled in CB; a session today.
 -- ---------------------------------------------------------------------------
 insert into auth.users (id, email, email_confirmed_at) values
   ('a0000000-0000-4000-8000-000000000001', 'owner-a@test.local', now()),
@@ -40,16 +40,16 @@ insert into public.teachers (id, center_id, branch_id, user_id, name, subject) v
   ('ea000000-0000-4000-8000-000000000001', 'ca000000-0000-4000-8000-000000000000', 'ba000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000005', 'Teacher One', 'Physics'),
   ('ea000000-0000-4000-8000-000000000002', 'ca000000-0000-4000-8000-000000000000', 'ba000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000006', 'Teacher Two', 'Chemistry'),
   ('eb000000-0000-4000-8000-000000000001', 'cb000000-0000-4000-8000-000000000000', 'bb000000-0000-4000-8000-000000000001', null, 'Teacher Bee', 'Math');
-insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount, percent, effective_from) values
-  ('ca000000-0000-4000-8000-000000000000', 'ea000000-0000-4000-8000-000000000001', 'per_present_student', 20, null, '2026-01-01'),
+insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount_piastres, percent, effective_from) values
+  ('ca000000-0000-4000-8000-000000000000', 'ea000000-0000-4000-8000-000000000001', 'per_present_student', 2000, null, '2026-01-01'),
   ('ca000000-0000-4000-8000-000000000000', 'ea000000-0000-4000-8000-000000000002', 'percentage', null, 40, '2026-01-01');
 insert into public.assistant_teachers (center_id, user_id, teacher_id) values
   ('ca000000-0000-4000-8000-000000000000', 'a0000000-0000-4000-8000-000000000004', 'ea000000-0000-4000-8000-000000000001');
 
-insert into public.classes (id, center_id, branch_id, teacher_id, name, subject, grade, rule_kind, fee, session_rate) values
-  ('fa000000-0000-4000-8000-000000000001', 'ca000000-0000-4000-8000-000000000000', 'ba000000-0000-4000-8000-000000000001', 'ea000000-0000-4000-8000-000000000001', 'Physics T3', 'Physics', 'Thanaweya 3', 'per_session', null, 100),
-  ('fa000000-0000-4000-8000-000000000002', 'ca000000-0000-4000-8000-000000000000', 'ba000000-0000-4000-8000-000000000001', 'ea000000-0000-4000-8000-000000000002', 'Chemistry T3', 'Chemistry', 'Thanaweya 3', 'monthly', 500, null),
-  ('fb000000-0000-4000-8000-000000000001', 'cb000000-0000-4000-8000-000000000000', 'bb000000-0000-4000-8000-000000000001', 'eb000000-0000-4000-8000-000000000001', 'Math Prep 3', 'Math', 'Prep 3', 'monthly', 300, null);
+insert into public.classes (id, center_id, branch_id, teacher_id, name, subject, grade, rule_kind, fee_piastres, session_rate_piastres) values
+  ('fa000000-0000-4000-8000-000000000001', 'ca000000-0000-4000-8000-000000000000', 'ba000000-0000-4000-8000-000000000001', 'ea000000-0000-4000-8000-000000000001', 'Physics T3', 'Physics', 'Thanaweya 3', 'per_session', null, 10000),
+  ('fa000000-0000-4000-8000-000000000002', 'ca000000-0000-4000-8000-000000000000', 'ba000000-0000-4000-8000-000000000001', 'ea000000-0000-4000-8000-000000000002', 'Chemistry T3', 'Chemistry', 'Thanaweya 3', 'monthly', 50000, null),
+  ('fb000000-0000-4000-8000-000000000001', 'cb000000-0000-4000-8000-000000000000', 'bb000000-0000-4000-8000-000000000001', 'eb000000-0000-4000-8000-000000000001', 'Math Prep 3', 'Math', 'Prep 3', 'monthly', 30000, null);
 
 insert into public.students (id, center_id, branch_id, name, phone, grade, guardian_name, guardian_phone) values
   ('5a000000-0000-4000-8000-000000000001', 'ca000000-0000-4000-8000-000000000000', 'ba000000-0000-4000-8000-000000000001', 'Student One', '01012345671', 'Thanaweya 3', 'Parent One', '01112345671'),
@@ -71,9 +71,9 @@ insert into public.attendance (center_id, session_id, student_id, status) values
 
 insert into public.shifts (id, center_id, branch_id, opened_by) values
   ('cc000000-0000-4000-8000-000000000002', 'ca000000-0000-4000-8000-000000000000', 'ba000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000002');
-insert into public.ledger_entries (center_id, type, teacher_id, branch_id, amount, method, payout_month) values
-  ('ca000000-0000-4000-8000-000000000000', 'teacher_payout', 'ea000000-0000-4000-8000-000000000001', 'ba000000-0000-4000-8000-000000000001', 300, 'cash', date_trunc('month', public.cairo_today())::date),
-  ('ca000000-0000-4000-8000-000000000000', 'teacher_payout', 'ea000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 400, 'cash', date_trunc('month', public.cairo_today())::date);
+insert into public.ledger_entries (center_id, type, teacher_id, branch_id, amount_piastres, method, payout_month) values
+  ('ca000000-0000-4000-8000-000000000000', 'teacher_payout', 'ea000000-0000-4000-8000-000000000001', 'ba000000-0000-4000-8000-000000000001', 30000, 'cash', date_trunc('month', public.cairo_today())::date),
+  ('ca000000-0000-4000-8000-000000000000', 'teacher_payout', 'ea000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 40000, 'cash', date_trunc('month', public.cairo_today())::date);
 
 -- ---------------------------------------------------------------------------
 -- Front desk: students, balances, today's sessions, their own shift. No payouts, no reports.
@@ -82,28 +82,28 @@ select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-0000000
 set local role authenticated;
 
 select is((select count(*)::int from public.students), 2, 'front desk sees every student of the center');
-select is((select balance::int from public.student_balances where student_id = '5a000000-0000-4000-8000-000000000002'), 500, 'front desk sees balances');
+select is((select balance_piastres::int from public.student_balances where student_id = '5a000000-0000-4000-8000-000000000002'), 50000, 'front desk sees balances');
 select is((select count(*)::int from public.sessions), 2, 'front desk sees only today''s sessions');
 select is_empty($$ select 1 from public.collections_daily $$, 'front desk cannot read daily collections (a report)');
 select is_empty($$ select 1 from public.teacher_payables_monthly $$, 'front desk cannot read teacher payables');
 select is_empty($$ select 1 from public.teacher_pay_rules $$, 'front desk cannot read teacher pay rules');
 select is_empty($$ select 1 from public.ledger_entries where type = 'teacher_payout' $$, 'front desk cannot see teacher payouts');
-select throws_ok($$ insert into public.ledger_entries (center_id, type, student_id, class_id, branch_id, amount, method)
-                    values ('ca000000-0000-4000-8000-000000000000', 'payment', '5a000000-0000-4000-8000-000000000002', 'fa000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 200, 'cash') $$,
+select throws_ok($$ insert into public.ledger_entries (center_id, type, student_id, class_id, branch_id, amount_piastres, method)
+                    values ('ca000000-0000-4000-8000-000000000000', 'payment', '5a000000-0000-4000-8000-000000000002', 'fa000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 20000, 'cash') $$,
   '42501', null, 'front desk cannot record a payment outside an open shift of their own');
 select lives_ok($$ insert into public.shifts (id, center_id, branch_id) values ('cc000000-0000-4000-8000-000000000001', 'ca000000-0000-4000-8000-000000000000', 'ba000000-0000-4000-8000-000000000001') $$,
   'front desk opens a shift');
-select lives_ok($$ insert into public.ledger_entries (id, center_id, type, student_id, class_id, branch_id, amount, method, shift_id)
-                   values ('dd000000-0000-4000-8000-000000000001', 'ca000000-0000-4000-8000-000000000000', 'payment', '5a000000-0000-4000-8000-000000000002', 'fa000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 200, 'cash', 'cc000000-0000-4000-8000-000000000001') $$,
+select lives_ok($$ insert into public.ledger_entries (id, center_id, type, student_id, class_id, branch_id, amount_piastres, method, shift_id)
+                   values ('dd000000-0000-4000-8000-000000000001', 'ca000000-0000-4000-8000-000000000000', 'payment', '5a000000-0000-4000-8000-000000000002', 'fa000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 20000, 'cash', 'cc000000-0000-4000-8000-000000000001') $$,
   'front desk records a payment in their shift');
-select throws_ok($$ insert into public.ledger_entries (center_id, type, student_id, branch_id, amount, method, reason, shift_id)
-                    values ('ca000000-0000-4000-8000-000000000000', 'refund', '5a000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 50, 'cash', 'Overpaid', 'cc000000-0000-4000-8000-000000000001') $$,
+select throws_ok($$ insert into public.ledger_entries (center_id, type, student_id, branch_id, amount_piastres, method, reason, shift_id)
+                    values ('ca000000-0000-4000-8000-000000000000', 'refund', '5a000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 5000, 'cash', 'Overpaid', 'cc000000-0000-4000-8000-000000000001') $$,
   '42501', null, 'front desk cannot record a refund');
-select throws_ok($$ insert into public.ledger_entries (center_id, type, student_id, branch_id, amount, reason)
-                    values ('ca000000-0000-4000-8000-000000000000', 'discount', '5a000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 50, 'Sibling') $$,
+select throws_ok($$ insert into public.ledger_entries (center_id, type, student_id, branch_id, amount_piastres, reason)
+                    values ('ca000000-0000-4000-8000-000000000000', 'discount', '5a000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 5000, 'Sibling') $$,
   '42501', null, 'front desk cannot grant a discount');
-select throws_ok($$ insert into public.ledger_entries (center_id, type, teacher_id, branch_id, amount, method, payout_month, shift_id)
-                    values ('ca000000-0000-4000-8000-000000000000', 'teacher_payout', 'ea000000-0000-4000-8000-000000000001', 'ba000000-0000-4000-8000-000000000001', 50, 'cash', date_trunc('month', public.cairo_today())::date, 'cc000000-0000-4000-8000-000000000001') $$,
+select throws_ok($$ insert into public.ledger_entries (center_id, type, teacher_id, branch_id, amount_piastres, method, payout_month, shift_id)
+                    values ('ca000000-0000-4000-8000-000000000000', 'teacher_payout', 'ea000000-0000-4000-8000-000000000001', 'ba000000-0000-4000-8000-000000000001', 5000, 'cash', date_trunc('month', public.cairo_today())::date, 'cc000000-0000-4000-8000-000000000001') $$,
   '42501', null, 'front desk cannot pay teachers');
 select lives_ok($$ insert into public.ledger_entries (center_id, type, branch_id, reverses_entry_id, reason, shift_id)
                    values ('ca000000-0000-4000-8000-000000000000', 'reversal', 'ba000000-0000-4000-8000-000000000001', 'dd000000-0000-4000-8000-000000000001', 'Undo', 'cc000000-0000-4000-8000-000000000001') $$,
@@ -132,8 +132,8 @@ select is((select count(*)::int from public.class_roster), 1, 'assistant sees th
 select lives_ok($$ update public.attendance set status = 'present' where session_id = '9a000000-0000-4000-8000-000000000001' and student_id = '5a000000-0000-4000-8000-000000000001' $$,
   'assistant marks attendance in a linked class');
 select is_empty($$ select 1 from public.sessions where class_id = 'fa000000-0000-4000-8000-000000000002' $$, 'assistant cannot see sessions of other teachers');
-select throws_ok($$ insert into public.ledger_entries (center_id, type, student_id, branch_id, amount, method)
-                    values ('ca000000-0000-4000-8000-000000000000', 'payment', '5a000000-0000-4000-8000-000000000001', 'ba000000-0000-4000-8000-000000000001', 100, 'cash') $$,
+select throws_ok($$ insert into public.ledger_entries (center_id, type, student_id, branch_id, amount_piastres, method)
+                    values ('ca000000-0000-4000-8000-000000000000', 'payment', '5a000000-0000-4000-8000-000000000001', 'ba000000-0000-4000-8000-000000000001', 10000, 'cash') $$,
   '42501', null, 'assistant cannot record payments');
 
 -- ---------------------------------------------------------------------------
@@ -147,25 +147,25 @@ select is((select count(*)::int from public.teacher_pay_rules), 1, 'teacher sees
 select is_empty($$ select 1 from public.student_balances $$, 'teacher sees no student balances');
 select lives_ok($$ select public.approve_session('9a000000-0000-4000-8000-000000000001') $$, 'teacher approves their own session');
 select is((select count(*)::int from public.teacher_payables_monthly), 1, 'teacher sees only their own payable');
-select is((select payable::int from public.teacher_payables_monthly), 20, 'payable = 20 per present student × 1');
-select is((select outstanding::int from public.teacher_payables_monthly), -280, 'outstanding = payable − 300 paid');
+select is((select payable_piastres::int from public.teacher_payables_monthly), 2000, 'payable = 20 EGP per present student × 1');
+select is((select outstanding_piastres::int from public.teacher_payables_monthly), -28000, 'outstanding = payable − 300 EGP paid');
 select throws_ok($$ select public.approve_session('9a000000-0000-4000-8000-000000000001') $$, '55000', null, 'a session is approved once');
 select throws_ok($$ update public.attendance set status = 'absent' where session_id = '9a000000-0000-4000-8000-000000000001' $$,
   '55000', null, 'approved attendance changes only through an amendment with a reason');
-select throws_ok($$ insert into public.ledger_entries (center_id, type, student_id, branch_id, amount, method)
-                    values ('ca000000-0000-4000-8000-000000000000', 'payment', '5a000000-0000-4000-8000-000000000001', 'ba000000-0000-4000-8000-000000000001', 100, 'cash') $$,
+select throws_ok($$ insert into public.ledger_entries (center_id, type, student_id, branch_id, amount_piastres, method)
+                    values ('ca000000-0000-4000-8000-000000000000', 'payment', '5a000000-0000-4000-8000-000000000001', 'ba000000-0000-4000-8000-000000000001', 10000, 'cash') $$,
   '42501', null, 'teacher cannot record payments');
 
 -- ---------------------------------------------------------------------------
 -- Accountant: everything in the center except staff and branches
 -- ---------------------------------------------------------------------------
 select set_config('request.jwt.claims', '{"sub":"a0000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
-select is((select amount::int from public.ledger_entries where session_id = '9a000000-0000-4000-8000-000000000001' and session_posting), 100,
+select is((select amount_piastres::int from public.ledger_entries where session_id = '9a000000-0000-4000-8000-000000000001' and session_posting), 10000,
   'approval posted the session charge under the class rule');
 select ok((select count(*) from public.collections_daily) > 0, 'accountant reads daily collections');
 select is((select count(*)::int from public.teacher_payables_monthly), 2, 'accountant sees payables of every teacher');
-select lives_ok($$ insert into public.ledger_entries (center_id, type, student_id, branch_id, amount, method, reason)
-                   values ('ca000000-0000-4000-8000-000000000000', 'refund', '5a000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 50, 'cash', 'Overpaid') $$,
+select lives_ok($$ insert into public.ledger_entries (center_id, type, student_id, branch_id, amount_piastres, method, reason)
+                   values ('ca000000-0000-4000-8000-000000000000', 'refund', '5a000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 5000, 'cash', 'Overpaid') $$,
   'accountant records a refund');
 select throws_ok($$ insert into public.branches (center_id, name) values ('ca000000-0000-4000-8000-000000000000', 'Annex') $$,
   '42501', null, 'accountant cannot add branches');
@@ -173,7 +173,7 @@ select throws_ok($$ select public.invite_member('ca000000-0000-4000-8000-0000000
   '42501', null, 'accountant cannot invite staff');
 select lives_ok($$ select public.amend_attendance('9a000000-0000-4000-8000-000000000001', '5a000000-0000-4000-8000-000000000001', 'absent', 'Marked by mistake') $$,
   'accountant amends an approved mark with a reason');
-select is((select balance::int from public.student_balances where student_id = '5a000000-0000-4000-8000-000000000001'), 0,
+select is((select balance_piastres::int from public.student_balances where student_id = '5a000000-0000-4000-8000-000000000001'), 0,
   'the amendment reversed the session charge');
 select is((select count(*)::int from public.attendance_amendments), 1, 'the amendment is audited');
 
@@ -192,7 +192,7 @@ select throws_ok($$ insert into public.attendance (center_id, session_id, studen
                     values ('ca000000-0000-4000-8000-000000000000', '9a000000-0000-4000-8000-000000000000', '5a000000-0000-4000-8000-000000000002', 'present') $$,
   '23514', null, 'a student who is not enrolled needs the enrollment the makeup replaces');
 select lives_ok($$ select public.approve_session('9a000000-0000-4000-8000-000000000002') $$, 'owner approves the makeup session');
-select is((select amount::int from public.ledger_entries where session_id = '9a000000-0000-4000-8000-000000000002' and student_id = '5a000000-0000-4000-8000-000000000001'), 100,
+select is((select amount_piastres::int from public.ledger_entries where session_id = '9a000000-0000-4000-8000-000000000002' and student_id = '5a000000-0000-4000-8000-000000000001'), 10000,
   'the makeup is billed like a normal session under the student''s own rule');
 select is((select class_id from public.ledger_entries where session_id = '9a000000-0000-4000-8000-000000000002' and student_id = '5a000000-0000-4000-8000-000000000001'), 'fa000000-0000-4000-8000-000000000001'::uuid,
   'and charged to the student''s own class');

@@ -95,7 +95,9 @@ A class has a default rule; an enrollment may override it (`ruleFor` returns the
 | Per session | charge `rate` | charge only if `chargeNoShow` | nothing | nothing |
 | Package | 1 `PackageUse` | 1 use only if `countNoShow` | nothing | nothing |
 
-A package with no sessions left charges `unitPrice` = `Math.round(price / sessions)` (whole pounds).
+A package with no sessions left charges `packageSessionPiastres(price, sessions, k)`: floor(price / n) piastres, with
+every n-th such session taking the remainder, so n of them add up exactly to the package price. All money in the
+app and the database is integer piastres (`src/lib/money.ts`); only `formatMoney` and form inputs use pounds.
 `packageRemaining` = sessions bought − uses (non-reversed). `finalizeSession` posts one entry per rostered
 student and skips students who already have a live linked entry; `amendAttendance` reverses the linked entry
 and posts the new outcome dated today, only when the billing effect changes. Monthly fees are **not** posted by
@@ -105,7 +107,7 @@ any code path except the demo seed.
 
 `CompensationModel` = `monthly {amount}` (fixed) | `per_session {amount}` | `per_student {amount}` |
 `percentage {percent}`. `teacherPayout(model, {sessions, attendingStudentSessions, collectedTuition})`,
-rounded to whole EGP. `payableOf(teacher, collected)` takes `collected` from the ledger
+in integer piastres, rounded once to the piastre. `payableOf(teacher, collected)` takes `collected` from the ledger
 (`collectionsForClasses` over the teacher's classes) but `sessions` and `attending` from fields on the
 `Teacher` object, which are random sample numbers in `data.ts`. Persisted teachers get 0 for both
 (`modelFromTeacher`), so only percentage payouts are meaningful. Payouts are never recorded as paid.

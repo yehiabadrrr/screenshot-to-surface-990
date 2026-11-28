@@ -26,6 +26,7 @@ import { METHODS, balancesAsOf, type Method } from "@/lib/ledger";
 import { useLedger, todayIso } from "@/lib/ledger-store";
 import { useI18n } from "@/lib/i18n";
 import { egp } from "@/lib/format";
+import { parsePounds, poundsText } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 const NO_CLASS = "none";
@@ -120,7 +121,7 @@ export function RecordPaymentDialog({
           className="grid gap-4 sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
-            const n = Number(amount);
+            const n = parsePounds(amount);
             if (!s) return setError(t("Choose a student."));
             if (!(n > 0)) return setError(t("Enter an amount greater than zero."));
             if (!date || date > todayIso())
@@ -212,7 +213,7 @@ export function RecordPaymentDialog({
               className="font-medium num"
               value={amount}
               onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))}
-              placeholder={balance > 0 ? String(balance) : "0"}
+              placeholder={balance > 0 ? poundsText(balance) : "0"}
             />
           </div>
           <div className="space-y-1.5">

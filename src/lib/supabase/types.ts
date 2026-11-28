@@ -71,14 +71,14 @@ export type RuleKind = "monthly" | "per_session" | "package";
 export type PayModel = "monthly" | "per_session" | "per_student" | "percentage";
 /** The same models as stored in teacher_pay_rules.kind. */
 export type PayRuleKind = "fixed_monthly" | "per_session" | "per_present_student" | "percentage";
-/** Billing-rule columns shared by classes (required) and enrollments (all null = use the class rule). */
+/** Billing-rule columns shared by classes (required) and enrollments (all null = use the class rule). Money in piastres. */
 export type RuleColumns = {
   rule_kind: RuleKind | null;
-  fee: number | null;
-  session_rate: number | null;
+  fee_piastres: number | null;
+  session_rate_piastres: number | null;
   charge_no_show: boolean | null;
   package_sessions: number | null;
-  package_price: number | null;
+  package_price_piastres: number | null;
   count_no_show: boolean | null;
 };
 /** The teachers table. */
@@ -99,7 +99,7 @@ export type TeacherPayRuleRow = {
   center_id: string;
   teacher_id: string;
   kind: PayRuleKind;
-  amount: number | null;
+  amount_piastres: number | null;
   percent: number | null;
   effective_from: string;
   created_at: string;
@@ -107,6 +107,7 @@ export type TeacherPayRuleRow = {
 /** A teacher with the pay rule in force today, as the catalog layer returns it (src/lib/api/catalog.ts). */
 export type TeacherRow = TeacherTableRow & {
   pay_model: PayModel;
+  /** Piastres. */
   pay_amount: number | null;
   pay_percent: number | null;
 };
@@ -161,7 +162,7 @@ export type Database = {
       teacher_pay_rules: Table<
         TeacherPayRuleRow,
         Partial<TeacherPayRuleRow>,
-        Partial<Pick<TeacherPayRuleRow, "kind" | "amount" | "percent">>
+        Partial<Pick<TeacherPayRuleRow, "kind" | "amount_piastres" | "percent">>
       >;
       classes: Table<ClassRow, Partial<ClassRow>, Partial<ClassRow>>;
       class_schedules: Table<ScheduleRow, Partial<ScheduleRow>, Partial<ScheduleRow>>;

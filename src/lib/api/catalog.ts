@@ -100,7 +100,7 @@ export const saveTeacher = createServerFn({ method: "POST" })
     // Pay rules keep their history: a change starts a new rule today (or replaces today's).
     const pay = {
       kind: PAY_RULE_KIND[data.model.type],
-      amount: data.model.type === "percentage" ? null : data.model.amount,
+      amount_piastres: data.model.type === "percentage" ? null : data.model.amount,
       percent: data.model.type === "percentage" ? data.model.percent : null,
     };
     const today = cairoToday();
@@ -116,7 +116,7 @@ export const saveTeacher = createServerFn({ method: "POST" })
     const same =
       current &&
       current.kind === pay.kind &&
-      Number(current.amount ?? -1) === Number(pay.amount ?? -1) &&
+      Number(current.amount_piastres ?? -1) === Number(pay.amount_piastres ?? -1) &&
       Number(current.percent ?? -1) === Number(pay.percent ?? -1);
     if (!same) {
       const { error: payErr } =

@@ -2,6 +2,7 @@ import type { CompensationModel } from "./finance";
 import { teacherPayout } from "./finance";
 import type { BillingRule } from "./billing";
 import { centerProfile } from "./center-config";
+import { pounds } from "./money";
 
 let seed = 42;
 const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -90,11 +91,12 @@ const teacherSeed: [string, string, CompensationModel][] = [
   ["Hossam Reda", "History", { type: "per_student", amount: 30 }],
   ["Ingy Wahba", "English", { type: "monthly", amount: 9500 }],
 ];
+// Sample amounts are written in pounds and stored in piastres.
 export const teachers: Teacher[] = teacherSeed.map(([name, subject, model], i) => ({
   id: `T-${101 + i}`,
   name,
   subject,
-  model,
+  model: model.type === "percentage" ? model : { ...model, amount: pounds(model.amount) },
   phone: phone(),
   branch: branches[i % 3]!,
   sessions: 10 + Math.floor(rnd() * 10),
@@ -150,16 +152,18 @@ const PACKAGE: Record<string, { sessions: number; price: number }> = {
   "C-214": { sessions: 8, price: 1200 },
   "C-218": { sessions: 12, price: 3000 },
 };
+/** `fee` in pounds; the rule is in piastres. */
 function defaultRule(id: string, fee: number): BillingRule {
   if (PER_SESSION.has(id))
     return {
       kind: "per_session",
-      rate: Math.round(((fee / 8) * 1.25) / 5) * 5,
+      rate: pounds(Math.round(((fee / 8) * 1.25) / 5) * 5),
       chargeNoShow: false,
     };
   const p = PACKAGE[id];
-  if (p) return { kind: "package", ...p, countNoShow: true };
-  return { kind: "monthly", fee };
+  if (p)
+    return { kind: "package", sessions: p.sessions, price: pounds(p.price), countNoShow: true };
+  return { kind: "monthly", fee: pounds(fee) };
 }
 const dayOpts = ["Sat · Tue", "Sun · Wed", "Mon · Thu", "Sat · Wed", "Fri"];
 const timeOpts = ["3:00 PM", "4:30 PM", "6:00 PM", "7:30 PM", "9:00 PM"];
@@ -177,8 +181,8 @@ export const classes: ClassItem[] = classSeed.map(([name, ti, kind, fee], i) => 
     time: timeOpts[(i * 2) % 5]!,
     capacity,
     enrolled,
-    fee,
-    revenue: enrolled * fee,
+    fee: pounds(fee),
+    revenue: pounds(enrolled * fee),
     attendance: 84 + Math.floor(rnd() * 15),
   };
 });
@@ -262,7 +266,7 @@ export const seedEnrollmentRules: Record<string, BillingRule> = Object.fromEntri
     .filter((_, i) => i % 6 === 0)
     .map((s) => [
       `${s.id}|C-201`,
-      { kind: "per_session", rate: 70, chargeNoShow: true } satisfies BillingRule,
+      { kind: "per_session", rate: pounds(70), chargeNoShow: true } satisfies BillingRule,
     ]),
 );
 export const enrollmentKey = (studentId: string, classId: string) => `${studentId}|${classId}`;

@@ -89,7 +89,7 @@ const fixture: LedgerEntry[] = [
 const nov = { from: "2026-11-01", to: "2026-11-30", branch: "Maadi" };
 
 describe("collections", () => {
-  it("keeps whole-pound and piastre collections reconciled in display", () => {
+  it("adds piastres exactly and rounds only for display", () => {
     const entries: LedgerEntry[] = [
       {
         ...base,
@@ -97,7 +97,7 @@ describe("collections", () => {
         type: "Payment",
         studentId: "A",
         date: "2026-11-03",
-        amount: 1000,
+        amount: 100000,
         method: "Cash",
       },
       {
@@ -106,7 +106,7 @@ describe("collections", () => {
         type: "Payment",
         studentId: "A",
         date: "2026-11-03",
-        amount: 250.25,
+        amount: 25025,
         method: "InstaPay",
       },
       {
@@ -115,14 +115,14 @@ describe("collections", () => {
         type: "Refund",
         studentId: "A",
         date: "2026-11-03",
-        amount: 20.5,
+        amount: 2050,
         method: "Cash",
       },
     ];
     const metrics = computeMetrics(entries, nov);
-    expect(metrics.byMethod.reduce((sum, item) => sum + item.amount, 0)).toBe(1250.25);
-    expect(metrics.grossCollections).toBe(1250.25);
-    expect(metrics.netCollections).toBe(1229.75);
+    expect(metrics.byMethod.reduce((sum, item) => sum + item.amount, 0)).toBe(125025);
+    expect(metrics.grossCollections).toBe(125025);
+    expect(metrics.netCollections).toBe(122975);
     expect(formatMoney(metrics.grossCollections)).toBe("EGP 1,250.25");
     expect(formatMoney(metrics.netCollections, "ar")).toBe("1,229.75 ج.م");
   });

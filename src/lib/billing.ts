@@ -7,7 +7,9 @@
  * | Monthly fee   | no session charge  | no session charge                   | none      | none      |
  * | Per session   | charge the rate    | charge only if "charge no-shows"    | none      | none      |
  * | Package       | use 1 session      | use 1 only if "count no-shows"      | none      | none      |
- * Package with 0 sessions left: a billable status is charged at the package unit price.
+ * Package with 0 sessions left: a billable status is charged at the package's per-session price
+ * (packageSessionPiastres), so every run of n such sessions adds up exactly to the package price.
+ * All amounts are integer piastres (src/lib/money.ts).
  * Unmarked never creates a charge, before or after finalization.
  */
 import { nextId, reversedIds, type LedgerEntry } from "./ledger";
@@ -34,10 +36,22 @@ export type Outcome =
   | { kind: "charge"; code: OutcomeCode; amount: number }
   | { kind: "package_use"; code: OutcomeCode };
 
-export const unitPrice = (r: Extract<BillingRule, { kind: "package" }>) =>
-  Math.round(r.price / r.sessions);
+/**
+ * The k-th (0-based) session charged at a package's per-session price: floor(price / n) piastres, and every n-th
+ * takes the remainder, so n of them add up exactly to the package price. Mirrors package_session_piastres() in SQL.
+ */
+export function packageSessionPiastres(price: number, sessions: number, index: number) {
+  const base = Math.floor(price / sessions);
+  return index % sessions === sessions - 1 ? price - base * (sessions - 1) : base;
+}
 
-export function sessionOutcome(rule: BillingRule, status: Mark, packageRemaining: number): Outcome {
+export function sessionOutcome(
+  rule: BillingRule,
+  status: Mark,
+  packageRemaining: number,
+  /** Sessions already charged at the package's per-session price (live), for the remainder rule. */
+  overageCount = 0,
+): Outcome {
   if (!status) return { kind: "none", code: "unmarked" };
   if (rule.kind === "monthly") return { kind: "none", code: "monthly" };
   if (status === "Excused") return { kind: "none", code: "excused" };
@@ -50,7 +64,11 @@ export function sessionOutcome(rule: BillingRule, status: Mark, packageRemaining
   const billable = status === "Present" || rule.countNoShow;
   if (!billable) return { kind: "none", code: "absent_free" };
   if (packageRemaining > 0) return { kind: "package_use", code: "package_use" };
-  return { kind: "charge", code: "package_exhausted", amount: unitPrice(rule) };
+  return {
+    kind: "charge",
+    code: "package_exhausted",
+    amount: packageSessionPiastres(rule.price, rule.sessions, overageCount),
+  };
 }
 
 export const sessionIdFor = (classId: string, date: string) => `SES-${classId}-${date}`;
@@ -69,6 +87,14 @@ export function packageRemaining(entries: LedgerEntry[], studentId: string, clas
     if (e.type === "PackageUse") left -= 1;
   }
   return left;
+}
+
+/** Live sessions charged at the package's per-session price for a student in a class. */
+export function packageOverageCount(entries: LedgerEntry[], studentId: string, classId: string) {
+  const ok = live(entries);
+  return entries.filter(
+    (e) => e.studentId === studentId && e.classId === classId && e.packageOverage && ok(e),
+  ).length;
 }
 
 /** The live (non-reversed) ledger entry linked to a student in a session, if any. */
@@ -119,6 +145,7 @@ function entryFor(
       id: nextId(entries, "INV-"),
       type: "Charge",
       amount: o.amount,
+      ...(o.code === "package_exhausted" ? { packageOverage: true } : {}),
       note:
         extra.note ??
         (o.code === "package_exhausted"
@@ -149,6 +176,7 @@ export function finalizeSession(entries: LedgerEntry[], s: SessionInput) {
       rule,
       s.marks[studentId],
       rule.kind === "package" ? packageRemaining(next, studentId, s.classId) : 0,
+      packageOverageCount(next, studentId, s.classId),
     );
     const e = entryFor(next, o, s, studentId, s.date);
     if (e) {
@@ -187,7 +215,12 @@ export function amendAttendance(entries: LedgerEntry[], a: AmendInput) {
       ? packageRemaining(entries, a.studentId, a.classId) +
         (existing?.type === "PackageUse" ? 1 : 0)
       : 0;
-  const o = sessionOutcome(a.rule, a.to, remainingIfReversed);
+  const o = sessionOutcome(
+    a.rule,
+    a.to,
+    remainingIfReversed,
+    packageOverageCount(entries, a.studentId, a.classId) - (existing?.packageOverage ? 1 : 0),
+  );
   const same = existing
     ? (o.kind === "charge" && existing.type === "Charge" && existing.amount === o.amount) ||
       (o.kind === "package_use" && existing.type === "PackageUse")

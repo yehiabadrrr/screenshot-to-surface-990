@@ -95,7 +95,7 @@ function build(): LedgerEntry[] {
         });
         let due = c.fee;
         if (sibling) {
-          const disc = Math.round((c.fee * 0.1) / 10) * 10;
+          const disc = Math.round((c.fee * 0.1) / 1000) * 1000; // whole 10 EGP
           due -= disc;
           out.push({
             type: "Discount",
@@ -115,7 +115,7 @@ function build(): LedgerEntry[] {
         if (pdate > SEED_END) continue;
         let amount = due;
         if (profile === "late")
-          amount = rnd() < 0.5 ? Math.round((due * (0.5 + rnd() * 0.3)) / 50) * 50 : due;
+          amount = rnd() < 0.5 ? Math.round((due * (0.5 + rnd() * 0.3)) / 5000) * 5000 : due; // whole 50 EGP
         if (profile === "stopped" && mi >= 4) continue;
         if (profile === "prepay" && mi === MONTHS.findIndex((m) => `${m}-28` >= s.joined))
           amount = due * 2;
@@ -301,7 +301,7 @@ function build(): LedgerEntry[] {
       classId: c.id,
       branch: c.branch,
       date,
-      amount: Math.round((c.fee * 0.5) / 50) * 50,
+      amount: Math.round((c.fee * 0.5) / 5000) * 5000, // whole 50 EGP
       method: rnd() < 0.7 ? "Cash" : "InstaPay",
       status: "Completed",
       reason: "Withdrew mid-month",

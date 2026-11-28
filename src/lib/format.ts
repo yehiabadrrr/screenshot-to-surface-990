@@ -4,14 +4,17 @@ export function formatNumber(n: number, _lang: Locale = "en") {
   return n.toLocaleString("en-US", { maximumFractionDigits: 20 });
 }
 
-/** Presentation only: money has two minor-unit digits; integral amounts retain their existing output. */
-export function formatMoney(n: number, lang: Locale = "en", signed = false) {
-  const negative = n < 0 && Math.round(Math.abs(n) * 100) > 0;
-  const sign = negative ? "−" : signed && n > 0 ? "+" : "";
-  const amount = Math.abs(n).toLocaleString("en-US", {
-    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
-    maximumFractionDigits: 2,
-  });
+/**
+ * Presentation only. Takes integer piastres (src/lib/money.ts) and shows pounds: whole pounds without decimals,
+ * anything else with two. This is the only place money is turned into pounds.
+ */
+export function formatMoney(piastres: number, lang: Locale = "en", signed = false) {
+  const p = Math.round(piastres);
+  const sign = p < 0 ? "−" : signed && p > 0 ? "+" : "";
+  const abs = Math.abs(p);
+  const whole = Math.floor(abs / 100).toLocaleString("en-US");
+  const frac = abs % 100;
+  const amount = frac ? `${whole}.${String(frac).padStart(2, "0")}` : whole;
   return lang === "ar" ? `${sign}${amount} ج.م` : `${sign}EGP ${amount}`;
 }
 
@@ -21,8 +24,10 @@ export function formatPercent(n: number, lang: Locale = "en") {
 
 /** Compatibility alias: existing screens keep their integer English currency output. */
 export const egp = formatMoney;
-export function compactEgp(n: number) {
-  return n >= 1000 ? `EGP ${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : `EGP ${n}`;
+/** Piastres → compact pounds: EGP 12.5k. */
+export function compactEgp(piastres: number) {
+  const n = piastres / 100;
+  return n >= 1000 ? `EGP ${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : `EGP ${Math.round(n)}`;
 }
 export function shortDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });

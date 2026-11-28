@@ -21,6 +21,7 @@ import {
 import { RuleEditor, ruleIsValid } from "./rule-editor";
 import type { BillingRule } from "@/lib/billing";
 import { WEEKDAYS } from "@/lib/billing";
+import { pounds } from "@/lib/money";
 import { useCenter } from "@/lib/center-context";
 import { useI18n } from "@/lib/i18n";
 import { useSaveClass } from "@/lib/catalog/queries";
@@ -57,7 +58,7 @@ export function ClassDialog({
   const [start, setStart] = useState(initial?.schedule[0]?.start_time.slice(0, 5) ?? "16:00");
   const [duration, setDuration] = useState(String(initial?.schedule[0]?.duration_minutes ?? 90));
   const [rule, setRule] = useState<BillingRule>(
-    (row && ruleFromColumns(row)) ?? { kind: "monthly", fee: 400 },
+    (row && ruleFromColumns(row)) ?? { kind: "monthly", fee: pounds(400) },
   );
   const [error, setError] = useState("");
   const dir = lang === "ar" ? "rtl" : "ltr";
