@@ -2,7 +2,8 @@
 
 How a database change reaches production. Production is updated **by hand, by the owner, with the Supabase
 CLI**. Nothing automatic applies migrations: CI only uses throwaway databases, and merging to `main` only
-deploys app code through Lovable. That is why the order below matters: **database first, then merge.**
+syncs app code into Lovable. The live site changes when someone presses **Publish → Update** in Lovable. That is
+why the order below matters: **database first, then merge, then publish.**
 
 | | Ref | Region | Used for |
 | --- | --- | --- | --- |
@@ -19,8 +20,9 @@ Do these once; re-check them before each release.
 1. **Supabase GitHub integration off for production.** Supabase dashboard → production project → Project
    Settings → Integrations → GitHub. It must be *not connected*, or connected with automatic production
    deployment disabled. If it were on, merging to `main` could apply migrations without this runbook.
+   (It is connected for preview branches only: pull requests show a "Supabase Preview" check, which is skipped.)
 2. **Protect `main` on GitHub.** Settings → Branches → Add branch protection rule for `main`: require a pull
-   request before merging, and require the status checks `check` and `database` to pass. Lovable deploys
+   request before merging, and require the status checks `check` and `database` to pass. Lovable syncs
    `main`, so nothing should reach it without CI.
 3. **Never put production credentials in GitHub secrets.** CI only ever gets `SUPABASE_TEST_*` values.
 
@@ -76,6 +78,18 @@ npx.cmd --yes supabase@2 db dump --linked --data-only -f backups\prod-data-YYYYM
 Keep `backups\` out of git (it holds customer data) and somewhere safe. On a paid plan, also check that the
 dashboard shows a recent daily backup (Database → Backups).
 
+`db dump` runs `pg_dump` in Docker. Without Docker (as on the owner's Windows machine), export every public table
+and the schema objects with read-only queries instead, one file each:
+
+```powershell
+npx.cmd --yes supabase@2 db query --linked --output-format json "select * from public.students order by 1" > backups\prod-students-YYYYMMDD.json
+npx.cmd --yes supabase@2 db query --linked --output-format json "select schemaname, tablename, policyname, cmd, roles::text, qual, with_check from pg_policies where schemaname = 'public'" > backups\prod-policies-YYYYMMDD.json
+npx.cmd --yes supabase@2 db query --linked --output-format json "select p.proname, pg_get_functiondef(p.oid) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'" > backups\prod-functions-YYYYMMDD.json
+```
+
+Repeat the first line for every table in `public` (list them from `information_schema.tables`) and for
+`supabase_migrations.schema_migrations`. This copy does not include `auth.users`.
+
 ### 3.2 Check what will run
 
 ```powershell
@@ -123,10 +137,12 @@ production.
 Only after step 3 succeeded:
 
 1. Open a pull request from the branch to `main`, wait for CI, then merge. Never force-push `main`.
-2. Lovable picks up `main` and deploys it. Wait for the deploy to finish.
+2. Lovable syncs `main` into the project (the merge appears in the project's history), but the live site does
+   not change until it is published: in the Lovable project, **Publish → Update**. Wait until the live site
+   serves a new `assets/index-*.js` bundle.
 3. Smoke test the live site (`https://markezlycom.lovable.app`):
    - signed in as the owner: Overview, Students, Classes and Teachers load without "Could not load…";
-   - creating a class and a teacher works;
+   - creating a class and a teacher works (needs a customer center: the Demo Center's catalog is read-only);
    - `/demo` opens without signing in.
 
 ## 5. If something goes wrong
@@ -146,11 +162,11 @@ Record each production release here: date, migrations applied, who applied them,
 
 | Date | Migrations | By | Checks |
 | --- | --- | --- | --- |
-| | | | |
+| 2026-11-28 | `20261127090000` … `20261128130000` (7 migrations: step 2, schema v2) | yehiabadrrr, with Claude Code | Test project first: counts, 300 balances to the piastre, ledger UPDATE/DELETE refused. Production: read-only JSON backup (no Docker), history 11/11 in sync, 300 students unchanged, no `admin` left, 300 guardians, ledger UPDATE/DELETE/TRUNCATE refused. PR #1 merged as `3e7aa66` after CI; published in Lovable; smoke test: `/demo` and the signed-in console (Overview, Students, Classes, Teachers, Finance, Attendance, Settings) load. Not checked: creating a class and a teacher (no customer center in production). |
 
-### Next release: step 2 (database schema v2)
+### Step 2 (database schema v2), released 28 November 2026
 
-Production is at `20261126150000`. Pending, in order:
+Production was at `20261126150000`. Applied, in order:
 
 1. `20261127090000_customer_centers_no_sample_classes`: clears sample class codes from customer students.
 2. `20261127100000_membership_hardening`: invitations, last-owner rule, center creation limits.

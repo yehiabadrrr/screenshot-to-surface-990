@@ -40,7 +40,7 @@ supabase migration list                          # confirm the new migration is 
 ```
 
 Production releases follow [docs/RELEASE.md](../docs/RELEASE.md): test project first, back up, apply to production
-by hand, verify, and only then merge to `main` (Lovable deploys `main`, so the app must never arrive before its
+by hand, verify, and only then merge to `main` (Lovable syncs `main` and publishing it updates the live site, so the app must never arrive before its
 schema).
 
 ## Tracking history
