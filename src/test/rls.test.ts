@@ -28,7 +28,8 @@ let db: PGlite;
 /** Stand-in for Supabase: auth.users, auth.uid() from the request JWT claims, and the API roles. */
 const AUTH_SHIM = `
   create schema auth;
-  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb);
+  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb,
+    phone text unique, phone_confirmed_at timestamptz, is_anonymous boolean not null default false);
   create function auth.uid() returns uuid language sql stable as $$
     select nullif(coalesce(
       current_setting('request.jwt.claim.sub', true),
@@ -376,22 +377,42 @@ describe("memberships and invitations", () => {
       ),
     ).rejects.toThrow(/permission denied/);
   });
-  it("only the invited, email-confirmed user can accept, once", async () => {
-    await as(U.a);
-    const token = (
-      await rows<{ t: string }>(
-        "select public.invite_member($1, 'Invitee@Test.local', 'front_desk') as t",
-        [centerA],
+  const invite = async (center: string, role: string, phone: string | null, teacher?: string) =>
+    (
+      await rows<{ token: string; id: string }>(
+        "select id, token from public.create_invitation($1, $2, $3, 'Invitee', $4)",
+        [center, role, phone, teacher ?? null],
       )
-    )[0]!.t;
+    )[0]!;
+  it("an invitation link joins once; a confirmed phone must match the invited number", async () => {
+    await as(U.a);
+    const { token } = await invite(centerA, "front_desk", "01011112222");
+    await asSuperuser();
+    await db.query(
+      "update auth.users set phone = '201099998888', phone_confirmed_at = now() where id = $1",
+      [U.b],
+    );
     await as(U.b);
     await expect(db.query("select public.accept_invitation($1)", [token])).rejects.toThrow(
-      /different email/,
+      /different phone number/,
     );
     await as(U.invitee);
     expect(
-      (await rows<{ c: string }>("select public.accept_invitation($1) as c", [token]))[0]!.c,
-    ).toBe(centerA);
+      (
+        await rows<{ preview: { state: string; role: string } }>(
+          "select public.invitation_preview($1) as preview",
+          [token],
+        )
+      )[0]!.preview,
+    ).toMatchObject({ state: "open", role: "front_desk" });
+    expect(
+      (
+        await rows<{ r: { status: string; center_id: string } }>(
+          "select public.accept_invitation($1) as r",
+          [token],
+        )
+      )[0]!.r,
+    ).toEqual({ status: "joined", center_id: centerA });
     expect(
       await rows("select role from public.memberships where center_id = $1 and user_id = $2", [
         centerA,
@@ -402,41 +423,25 @@ describe("memberships and invitations", () => {
       /no longer valid/,
     );
   });
-  it("refuses unconfirmed accounts, expired and revoked invitations", async () => {
+  it("refuses expired and revoked invitations", async () => {
     await as(U.a);
-    const t1 = (
-      await rows<{ t: string }>(
-        "select public.invite_member($1, 'unconfirmed@test.local', 'teacher') as t",
-        [centerA],
-      )
-    )[0]!.t;
-    await as(U.unconfirmed);
-    await expect(db.query("select public.accept_invitation($1)", [t1])).rejects.toThrow(
-      /different email/,
-    );
+    const t1 = await invite(centerA, "accountant", null);
     await asSuperuser();
     await db.query(
-      "update public.invitations set expires_at = now() - interval '1 minute' where token = $1",
-      [t1],
+      "update public.invitations set expires_at = now() - interval '1 minute' where id = $1",
+      [t1.id],
     );
-    await db.query("update auth.users set email_confirmed_at = now() where id = $1", [
-      U.unconfirmed,
-    ]);
     await as(U.unconfirmed);
-    await expect(db.query("select public.accept_invitation($1)", [t1])).rejects.toThrow(
+    await expect(db.query("select public.accept_invitation($1)", [t1.token])).rejects.toThrow(
       /no longer valid/,
     );
     await as(U.a);
-    const token2 = (
-      await rows<{ t: string }>(
-        "select public.invite_member($1, 'later@test.local', 'teacher') as t",
-        [centerA],
-      )
-    )[0]!.t;
-    const t2 = (
-      await rows<{ id: string }>("select id from public.invitations where token = $1", [token2])
-    )[0]!;
+    const t2 = await invite(centerA, "accountant", "01211112222");
     await db.query("select public.revoke_invitation($1)", [t2.id]);
+    await as(U.unconfirmed);
+    await expect(db.query("select public.accept_invitation($1)", [t2.token])).rejects.toThrow(
+      /no longer valid/,
+    );
     await asSuperuser();
     expect(
       (
@@ -449,34 +454,21 @@ describe("memberships and invitations", () => {
   });
   it("only owners invite, accountants cannot, and other centers see nothing", async () => {
     await as(U.frontDesk);
-    await expect(
-      db.query("select public.invite_member($1, 'x@test.local', 'teacher')", [centerA]),
-    ).rejects.toThrow(/permission/);
+    await expect(invite(centerA, "teacher", null)).rejects.toThrow(/permission/);
     await as(U.b);
-    await expect(
-      db.query("select public.invite_member($1, 'x@test.local', 'teacher')", [centerA]),
-    ).rejects.toThrow(/permission/);
+    await expect(invite(centerA, "accountant", null)).rejects.toThrow(/permission/);
     expect(await rows("select id from public.invitations")).toEqual([]);
     await as(U.a);
-    await expect(
-      db.query("select public.invite_member($1, 'boss@test.local', 'owner')", [centerA]),
-    ).rejects.toThrow(/check constraint|violates/);
+    await expect(invite(centerA, "owner", null)).rejects.toThrow(/Choose a staff role/);
     await asSuperuser();
     await db.query(
       "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
       [centerA, U.invitee],
     );
     await as(U.invitee);
-    await expect(
-      db.query("select public.invite_member($1, 'desk3@test.local', 'front_desk')", [centerA]),
-    ).rejects.toThrow(/permission/);
+    await expect(invite(centerA, "front_desk", null)).rejects.toThrow(/permission/);
     await as(U.a);
-    expect(
-      await rows<{ t: string }>(
-        "select public.invite_member($1, 'desk2@test.local', 'front_desk') as t",
-        [centerA],
-      ),
-    ).toHaveLength(1);
+    expect(await invite(centerA, "front_desk", "01511112222")).toHaveProperty("token");
   });
   it("a center keeps at least one owner", async () => {
     await as(U.a);

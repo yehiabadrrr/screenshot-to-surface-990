@@ -133,8 +133,11 @@ function Profile() {
   const s = useMemo(() => {
     if (!remote.data) return stored;
     const names = new Map(branches.map((b) => [b.id, b.name]));
+    const fresh = toStudent(remote.data, (b) => names.get(b) ?? "—");
     return {
-      ...toStudent(remote.data, (b) => names.get(b) ?? "—"),
+      ...fresh,
+      // Customer centers: classes come from active enrollments (the store), never from class_codes.
+      classIds: stored?.classIds ?? fresh.classIds,
       attendance: stored?.attendance ?? null,
     };
   }, [remote.data, stored, branches]);

@@ -21,8 +21,59 @@ export type MembershipRow = {
   center_id: string;
   user_id: string;
   role: MembershipRole;
+  /** A shared front-desk device (always role front_desk). */
+  is_device: boolean;
+  device_label: string | null;
   created_at: string;
 };
+export type StaffRole = Exclude<MembershipRole, "owner">;
+/** jsonb from invitation_preview. */
+export type InvitationPreview = {
+  state: "open" | "expired" | "used" | "revoked" | "pending_approval" | "joined" | "not_found";
+  center_name?: string;
+  role?: StaffRole;
+  display_name?: string | null;
+  teacher_name?: string | null;
+  needs_approval?: boolean;
+};
+export type InvitationListRow = {
+  id: string;
+  role: StaffRole;
+  phone: string | null;
+  display_name: string | null;
+  teacher_id: string | null;
+  teacher_name: string | null;
+  token: string;
+  needs_approval: boolean;
+  created_at: string;
+  expires_at: string;
+  accepted_at: string | null;
+  accepted_by_name: string | null;
+  approved_at: string | null;
+  rejected_at: string | null;
+  revoked_at: string | null;
+};
+export type StaffListRow = {
+  user_id: string;
+  role: MembershipRole;
+  name: string;
+  phone: string | null;
+  is_device: boolean;
+  device_label: string | null;
+  has_pin: boolean;
+  teacher_names: string[];
+  joined_at: string;
+};
+export type DeviceStaffRow = { user_id: string; name: string; role: MembershipRole };
+export type ActivePersonRow = DeviceStaffRow & { expires_at: string };
+export type SwitchResult =
+  | { ok: true; user_id: string; name: string }
+  | {
+      ok: false;
+      reason: "no_pin" | "wrong_pin" | "locked";
+      attempts_left?: number;
+      locked_until?: string;
+    };
 export type StudentRow = {
   id: string;
   center_id: string;
@@ -174,6 +225,37 @@ export type Database = {
       is_center_member: { Args: { p_center: string }; Returns: boolean };
       has_center_role: { Args: { p_center: string; p_roles: string[] }; Returns: boolean };
       cairo_today: { Args: Record<string, never>; Returns: string };
+      create_invitation: {
+        Args: {
+          p_center: string;
+          p_role: StaffRole;
+          p_phone: string | null;
+          p_name: string | null;
+          p_teacher: string | null;
+        };
+        Returns: { id: string; token: string }[];
+      };
+      invitation_preview: { Args: { p_token: string }; Returns: InvitationPreview };
+      accept_invitation: {
+        Args: { p_token: string };
+        Returns: { status: "joined" | "pending_approval"; center_id: string };
+      };
+      approve_invitation: { Args: { p_invitation: string }; Returns: undefined };
+      reject_invitation: { Args: { p_invitation: string }; Returns: undefined };
+      revoke_invitation: { Args: { p_invitation: string }; Returns: undefined };
+      list_invitations: { Args: { p_center: string }; Returns: InvitationListRow[] };
+      center_staff: { Args: { p_center: string }; Returns: StaffListRow[] };
+      set_my_pin: { Args: { p_center: string; p_pin: string }; Returns: undefined };
+      has_my_pin: { Args: { p_center: string }; Returns: boolean };
+      create_device_pairing: { Args: { p_center: string; p_label: string }; Returns: string };
+      claim_device: { Args: { p_code: string }; Returns: string };
+      device_staff: { Args: { p_center: string }; Returns: DeviceStaffRow[] };
+      switch_staff: {
+        Args: { p_center: string; p_user: string; p_pin: string };
+        Returns: SwitchResult;
+      };
+      lock_device: { Args: Record<string, never>; Returns: undefined };
+      device_active_person: { Args: Record<string, never>; Returns: ActivePersonRow[] };
       replace_class_schedule: {
         Args: {
           p_class: string;

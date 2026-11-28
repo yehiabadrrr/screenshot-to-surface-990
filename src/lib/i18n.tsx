@@ -87,10 +87,13 @@ const ar: Record<string, string> = { ...arBase, ...arExtra, ...arUi };
 const Ctx = createContext<{
   lang: Lang;
   setLang: (l: Lang) => void;
+  /** Arabic-first screens (sign-in, onboarding, invitations): Arabic unless the person chose English. */
+  preferArabic: () => void;
   t: (k: string, v?: Record<string, string | number>) => string;
 }>({
   lang: "en",
   setLang: () => {},
+  preferArabic: () => {},
   t: (k) => k,
 });
 
@@ -108,11 +111,20 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     setLangState(l);
     localStorage.setItem("centeros-lang", l);
   };
+  const preferArabic = () => {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem("centeros-lang");
+    } catch {
+      /* no stored choice */
+    }
+    if (saved !== "en") setLangState("ar");
+  };
   const t = (k: string, v?: Record<string, string | number>) => {
     const base = lang === "ar" ? (ar[k] ?? k) : k;
     return v ? base.replace(/\{(\w+)\}/g, (m, n: string) => (n in v ? String(v[n]) : m)) : base;
   };
-  return <Ctx.Provider value={{ lang, setLang, t }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ lang, setLang, preferArabic, t }}>{children}</Ctx.Provider>;
 }
 
 export const useI18n = () => useContext(Ctx);

@@ -12,7 +12,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:rls-live": "vitest run src/test/rls-live.test.ts"
+    "test:rls-live": "vitest run --config vitest.live.config.ts"
   },
   "overrides": {
     "rolldown": "1.2.1"

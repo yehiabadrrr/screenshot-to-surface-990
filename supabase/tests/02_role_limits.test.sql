@@ -169,7 +169,7 @@ select lives_ok($$ insert into public.ledger_entries (center_id, type, student_i
   'accountant records a refund');
 select throws_ok($$ insert into public.branches (center_id, name) values ('ca000000-0000-4000-8000-000000000000', 'Annex') $$,
   '42501', null, 'accountant cannot add branches');
-select throws_ok($$ select public.invite_member('ca000000-0000-4000-8000-000000000000', 'new@test.local', 'front_desk') $$,
+select throws_ok($$ select * from public.create_invitation('ca000000-0000-4000-8000-000000000000', 'front_desk', '01012340000', 'New') $$,
   '42501', null, 'accountant cannot invite staff');
 select lives_ok($$ select public.amend_attendance('9a000000-0000-4000-8000-000000000001', '5a000000-0000-4000-8000-000000000001', 'absent', 'Marked by mistake') $$,
   'accountant amends an approved mark with a reason');

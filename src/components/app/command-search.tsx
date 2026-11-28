@@ -13,11 +13,15 @@ import {
 } from "@/components/ui/command";
 import { useI18n } from "@/lib/i18n";
 import { useLedger } from "@/lib/ledger-store";
+import { useCenter } from "@/lib/center-context";
+import { canOpen } from "@/lib/access";
 
 export function CommandSearch() {
   const [open, setOpen] = useState(false);
   const { t, lang } = useI18n();
   const { students, classes } = useLedger();
+  const { role } = useCenter();
+  const showStudents = canOpen(role, "/students");
   const navigate = useNavigate();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -73,8 +77,8 @@ export function CommandSearch() {
             />
             <CommandList>
               <CommandEmpty>{t("No results found")}</CommandEmpty>
-              <CommandGroup heading={t("Students")}>
-                {students.map((student) => (
+              <CommandGroup heading={t("Students")} hidden={!showStudents}>
+                {(showStudents ? students : []).map((student) => (
                   <CommandItem
                     key={student.id}
                     value={`${student.name} ${student.id} ${student.phone}`}

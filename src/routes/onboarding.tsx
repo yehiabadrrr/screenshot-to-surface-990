@@ -11,7 +11,6 @@ import { createCenterInput } from "@/lib/students/schema";
 import { errorMessage } from "@/lib/students/queries";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { pageHead } from "@/lib/head";
-import { PENDING_CENTER_KEY, splitBranches } from "@/lib/auth-forms";
 
 /** First step for a signed-in user who does not belong to any center yet. */
 export const Route = createFileRoute("/onboarding")({
@@ -23,25 +22,13 @@ export const Route = createFileRoute("/onboarding")({
   component: Onboarding,
 });
 
-const readPending = () => {
-  try {
-    return JSON.parse(localStorage.getItem(PENDING_CENTER_KEY) ?? "null") as {
-      name: string;
-      branches: string[];
-    } | null;
-  } catch {
-    return null;
-  }
-};
-
 function Onboarding() {
   const { t } = useI18n();
   const { user, status, signOut } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const pending = readPending();
-  const [name, setName] = useState(pending?.name ?? "");
-  const [branches, setBranches] = useState(pending?.branches.join(", ") ?? "");
+  const [name, setName] = useState("");
+  const [branch, setBranch] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,7 +44,7 @@ function Onboarding() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
-    const parsed = createCenterInput.safeParse({ name, branches: splitBranches(branches) });
+    const parsed = createCenterInput.safeParse({ name, branches: [branch.trim()].filter(Boolean) });
     if (!parsed.success) {
       const next: Record<string, string> = {};
       for (const issue of parsed.error.issues)
@@ -69,11 +56,6 @@ function Onboarding() {
     setBusy(true);
     try {
       await createCenter({ data: parsed.data });
-      try {
-        localStorage.removeItem(PENDING_CENTER_KEY);
-      } catch {
-        /* optional */
-      }
       await qc.invalidateQueries({ queryKey: ["centers"] });
       void navigate({ to: "/overview", replace: true });
     } catch (err) {
@@ -86,7 +68,7 @@ function Onboarding() {
   return (
     <AuthLayout
       title={t("Set up your center")}
-      subtitle={t("You will be its owner. You can add branches later.")}
+      subtitle={t("You will be its owner. You can add more branches later.")}
       footer={
         <button
           type="button"
@@ -107,12 +89,12 @@ function Onboarding() {
           error={errors["name"]}
         />
         <Field
-          id="ob-branches"
-          label={t("Branches")}
-          value={branches}
-          onChange={(e) => setBranches(e.target.value)}
+          id="ob-branch"
+          label={t("First branch")}
+          value={branch}
+          onChange={(e) => setBranch(e.target.value)}
           error={errors["branches"]}
-          hint={t("Separate branches with commas, e.g. Nasr City, Maadi")}
+          hint={t("For example: Nasr City")}
         />
         <FormError message={error} />
         <Button type="submit" className="h-10 w-full" disabled={busy || centers.isPending}>

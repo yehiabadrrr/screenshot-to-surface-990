@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ConsoleRouteImport } from './routes/_console'
 import { Route as DemoRouteImport } from './routes/demo'
+import { Route as DeviceRouteImport } from './routes/device'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
@@ -25,6 +26,7 @@ import { Route as ConsoleOverviewRouteImport } from './routes/_console.overview'
 import { Route as ConsoleReportsRouteImport } from './routes/_console.reports'
 import { Route as ConsoleSettingsRouteImport } from './routes/_console.settings'
 import { Route as ConsoleTeachersRouteImport } from './routes/_console.teachers'
+import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as ConsoleStudentsIndexRouteImport } from './routes/_console.students.index'
 import { Route as ConsoleStudentsIdRouteImport } from './routes/_console.students.$id'
 
@@ -40,6 +42,11 @@ const ConsoleRoute = ConsoleRouteImport.update({
 const DemoRoute = DemoRouteImport.update({
   id: '/demo',
   path: '/demo',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeviceRoute = DeviceRouteImport.update({
+  id: '/device',
+  path: '/device',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -107,6 +114,11 @@ const ConsoleTeachersRoute = ConsoleTeachersRouteImport.update({
   path: '/teachers',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const InviteTokenRoute = InviteTokenRouteImport.update({
+  id: '/invite/$token',
+  path: '/invite/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConsoleStudentsIndexRoute = ConsoleStudentsIndexRouteImport.update({
   id: '/students/',
   path: '/students/',
@@ -121,6 +133,7 @@ const ConsoleStudentsIdRoute = ConsoleStudentsIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/demo': typeof DemoRoute
+  '/device': typeof DeviceRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
@@ -134,12 +147,14 @@ export interface FileRoutesByFullPath {
   '/reports': typeof ConsoleReportsRoute
   '/settings': typeof ConsoleSettingsRoute
   '/teachers': typeof ConsoleTeachersRoute
+  '/invite/$token': typeof InviteTokenRoute
   '/students/$id': typeof ConsoleStudentsIdRoute
   '/students/': typeof ConsoleStudentsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/demo': typeof DemoRoute
+  '/device': typeof DeviceRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
@@ -153,6 +168,7 @@ export interface FileRoutesByTo {
   '/reports': typeof ConsoleReportsRoute
   '/settings': typeof ConsoleSettingsRoute
   '/teachers': typeof ConsoleTeachersRoute
+  '/invite/$token': typeof InviteTokenRoute
   '/students/$id': typeof ConsoleStudentsIdRoute
   '/students': typeof ConsoleStudentsIndexRoute
 }
@@ -161,6 +177,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_console': typeof ConsoleRouteWithChildren
   '/demo': typeof DemoRoute
+  '/device': typeof DeviceRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
@@ -174,6 +191,7 @@ export interface FileRoutesById {
   '/_console/reports': typeof ConsoleReportsRoute
   '/_console/settings': typeof ConsoleSettingsRoute
   '/_console/teachers': typeof ConsoleTeachersRoute
+  '/invite/$token': typeof InviteTokenRoute
   '/_console/students/$id': typeof ConsoleStudentsIdRoute
   '/_console/students/': typeof ConsoleStudentsIndexRoute
 }
@@ -182,6 +200,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/demo'
+    | '/device'
     | '/forgot-password'
     | '/login'
     | '/onboarding'
@@ -195,12 +214,14 @@ export interface FileRouteTypes {
     | '/reports'
     | '/settings'
     | '/teachers'
+    | '/invite/$token'
     | '/students/$id'
     | '/students/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/demo'
+    | '/device'
     | '/forgot-password'
     | '/login'
     | '/onboarding'
@@ -214,6 +235,7 @@ export interface FileRouteTypes {
     | '/reports'
     | '/settings'
     | '/teachers'
+    | '/invite/$token'
     | '/students/$id'
     | '/students'
   id:
@@ -221,6 +243,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_console'
     | '/demo'
+    | '/device'
     | '/forgot-password'
     | '/login'
     | '/onboarding'
@@ -234,6 +257,7 @@ export interface FileRouteTypes {
     | '/_console/reports'
     | '/_console/settings'
     | '/_console/teachers'
+    | '/invite/$token'
     | '/_console/students/$id'
     | '/_console/students/'
   fileRoutesById: FileRoutesById
@@ -242,11 +266,13 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ConsoleRoute: typeof ConsoleRouteWithChildren
   DemoRoute: typeof DemoRoute
+  DeviceRoute: typeof DeviceRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginRoute: typeof LoginRoute
   OnboardingRoute: typeof OnboardingRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
+  InviteTokenRoute: typeof InviteTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -270,6 +296,13 @@ declare module '@tanstack/react-router' {
       path: '/demo'
       fullPath: '/demo'
       preLoaderRoute: typeof DemoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/device': {
+      id: '/device'
+      path: '/device'
+      fullPath: '/device'
+      preLoaderRoute: typeof DeviceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -363,6 +396,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleTeachersRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/invite/$token': {
+      id: '/invite/$token'
+      path: '/invite/$token'
+      fullPath: '/invite/$token'
+      preLoaderRoute: typeof InviteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_console/students/': {
       id: '/_console/students/'
       path: '/students'
@@ -413,11 +453,13 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ConsoleRoute: ConsoleRouteWithChildren,
   DemoRoute: DemoRoute,
+  DeviceRoute: DeviceRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   LoginRoute: LoginRoute,
   OnboardingRoute: OnboardingRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
+  InviteTokenRoute: InviteTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -38,6 +38,14 @@ This section **supersedes the Lovable "Database" and "Secrets" rules above** (de
 - **Secrets**: only the project URL and the publishable (anon) key may reach the browser, as `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local` (gitignored) or the host's environment settings. Because Lovable cannot set build variables, these two public values are also committed in `.env.production` (read by `vite build`); nothing else may go in that file. The service-role key, database password and access tokens never enter the repo, `.env.example`, logs or client code. App code uses only the publishable key plus the signed-in user's JWT, so RLS applies to every query.
 - **Tenancy**: users reach data only through `memberships`. Security-definer helpers (`is_center_member`, `has_center_role`, `create_center`) pin `search_path = public`. Customer centers are never seeded; sample data lives only in the dedicated Demo Center (`centers.is_demo`).
 
+## Sign-in, roles and devices
+- No passwords anywhere: staff sign in with a one-time code (SMS when `VITE_AUTH_CHANNEL=sms`, else email). Staff are signed out 30 days after entering a code.
+- Staff join only through invitation links (`create_invitation`/`accept_invitation`), sent with WhatsApp click-to-chat. Owners invite any role but owner; a teacher invites only their own assistant, which the owner approves.
+- Screens follow the role through `src/lib/access.ts`, which must mirror RLS; the database is the boundary. Assistants never read class prices (they use `class_directory`/`class_roster`).
+- A shared front-desk device is an anonymous account paired as a `front_desk` membership (`is_device`); it never has more than front-desk access. Staff switch in with a 4-digit PIN; every write records `acting_uid()` (the switched-in person). New "who did it" columns default to `public.acting_uid()`, and new tables a device can write get the `require_acting_person` trigger.
+- Auth settings are files under `supabase/remote/<project>`, applied with `supabase config push` (test project first). The live RLS suite uses only the test project's test phone numbers.
+- `/demo` stays in-browser: no sign-in, no Supabase, and its "Viewing as" switcher exists only there.
+
 ## Finance
 - Overview display selectors stay in `overview-display.ts` and never calculate money; attendance deep links select an existing class/date without changing posting rules.
 - Center name, branches and the signed-in user come from the center context (`src/lib/center-context.tsx`), loaded from Supabase; `center-config.ts` remains only for helpers and sample identity used by the demo seed.

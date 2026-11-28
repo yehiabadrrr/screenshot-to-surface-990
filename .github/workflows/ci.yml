@@ -11,14 +11,16 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # The live RLS suite shares one test project: never run two at once (push + pull_request).
+    concurrency:
+      group: live-rls-${{ github.ref }}
+      cancel-in-progress: false
     timeout-minutes: 15
     env:
       SUPABASE_TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
       SUPABASE_TEST_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_TEST_PUBLISHABLE_KEY }}
-      SUPABASE_TEST_USER_A_EMAIL: ${{ secrets.SUPABASE_TEST_USER_A_EMAIL }}
-      SUPABASE_TEST_USER_A_PASSWORD: ${{ secrets.SUPABASE_TEST_USER_A_PASSWORD }}
-      SUPABASE_TEST_USER_B_EMAIL: ${{ secrets.SUPABASE_TEST_USER_B_EMAIL }}
-      SUPABASE_TEST_USER_B_PASSWORD: ${{ secrets.SUPABASE_TEST_USER_B_PASSWORD }}
+      # Test project only (gtgzndksvkrorxrvvuko). The OTP is the fixed code of its test phone numbers.
+      SUPABASE_TEST_OTP: ${{ secrets.SUPABASE_TEST_OTP }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

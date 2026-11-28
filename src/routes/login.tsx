@@ -1,11 +1,19 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import { LogIn } from "lucide-react";
+import { ArrowLeft, LogIn, MessageSquareText, UserRound } from "lucide-react";
 import { AuthLayout, Field, FormError, authErrorText } from "@/components/app/auth-layout";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
-import { useAuth } from "@/lib/auth";
-import { getBrowserSupabase } from "@/lib/supabase/client";
+import {
+  authChannel,
+  hasGivenName,
+  saveMyName,
+  sendCode,
+  useAuth,
+  verifyCode,
+  type CodeTarget,
+} from "@/lib/auth";
+import { normalizeCode, normalizeEgyptianMobile } from "@/lib/phone";
 
 /** Only same-origin paths are accepted as a post-sign-in destination. */
 const safeRedirect = (value: unknown) =>
@@ -14,6 +22,7 @@ const safeRedirect = (value: unknown) =>
     : "/overview";
 
 export const Route = createFileRoute("/login")({
+  ssr: false,
   validateSearch: (search: Record<string, unknown>): { redirect?: string } =>
     typeof search["redirect"] === "string" ? { redirect: search["redirect"] } : {},
   head: () => ({
@@ -36,33 +45,100 @@ export const Route = createFileRoute("/login")({
   component: SignIn,
 });
 
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const RESEND_SECONDS = 60;
+
+/**
+ * One screen for every staff member: phone number (or email, when VITE_AUTH_CHANNEL is not "sms") → one-time
+ * code → their name the first time. No passwords. New numbers get an account; a center comes from
+ * onboarding or an invitation.
+ */
 function SignIn() {
   const { t } = useI18n();
-  const { status } = useAuth();
+  const { status, user, isDevice } = useAuth();
   const search = Route.useSearch();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const target = safeRedirect(search.redirect);
+  const [step, setStep] = useState<"id" | "code" | "name">("id");
+  const [id, setId] = useState("");
+  const [sentTo, setSentTo] = useState<CodeTarget | null>(null);
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const target = safeRedirect(search.redirect);
+  const [wait, setWait] = useState(0);
 
   useEffect(() => {
-    if (status === "signedIn") void navigate({ href: target, replace: true });
-  }, [status, navigate, target]);
+    if (status !== "signedIn" || !user) return;
+    if (!isDevice && !hasGivenName(user)) setStep("name");
+    else void navigate({ href: target, replace: true });
+  }, [status, user, isDevice, navigate, target]);
 
-  const submit = async (e: FormEvent) => {
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
+
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault();
+    setError("");
+    let next: CodeTarget;
+    if (authChannel === "sms") {
+      const phone = normalizeEgyptianMobile(id);
+      if (!phone) {
+        setError(t("Enter an Egyptian mobile number, e.g. 01012345678."));
+        return;
+      }
+      next = { channel: "sms", phone };
+    } else {
+      const email = id.trim().toLowerCase();
+      if (!EMAIL.test(email)) {
+        setError(t("Enter your email address."));
+        return;
+      }
+      next = { channel: "email", email };
+    }
+    setBusy(true);
+    const err = await sendCode(
+      next,
+      `${window.location.origin}/login?redirect=${encodeURIComponent(target)}`,
+    );
+    setBusy(false);
+    if (err) {
+      setError(t(authErrorText(err)));
+      return;
+    }
+    setSentTo(next);
+    setCode("");
+    setWait(RESEND_SECONDS);
+    setStep("code");
+  };
+
+  const verify = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
-    if (!email.trim() || !password) {
-      setError(t("Enter your email and password."));
+    const digits = normalizeCode(code);
+    if (!sentTo || digits.length < 6) {
+      setError(t("Enter the code we sent you."));
       return;
     }
     setBusy(true);
-    const { error: err } = await getBrowserSupabase().auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
+    const err = await verifyCode(sentTo, digits);
+    setBusy(false);
+    if (err) setError(t(authErrorText(err)));
+    // On success the auth listener moves on (name step or the destination).
+  };
+
+  const saveName = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (name.trim().length < 2) {
+      setError(t("Write your name as the center should see it."));
+      return;
+    }
+    setBusy(true);
+    const err = await saveMyName(name);
     setBusy(false);
     if (err) {
       setError(t(authErrorText(err)));
@@ -71,51 +147,124 @@ function SignIn() {
     void navigate({ href: target, replace: true });
   };
 
+  if (step === "name")
+    return (
+      <AuthLayout
+        title={t("What's your name?")}
+        subtitle={t("It appears on everything you record.")}
+      >
+        <form className="space-y-4" onSubmit={saveName} noValidate>
+          <Field
+            id="name"
+            label={t("Your name")}
+            autoComplete="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <FormError message={error} />
+          <Button type="submit" className="h-11 w-full" disabled={busy}>
+            <UserRound />
+            {busy ? t("Saving…") : t("Continue")}
+          </Button>
+        </form>
+      </AuthLayout>
+    );
+
+  if (step === "code" && sentTo)
+    return (
+      <AuthLayout
+        title={t("Enter the code")}
+        subtitle={t(
+          sentTo.channel === "sms"
+            ? "We sent a code by SMS to {to}"
+            : "We emailed {to}. Type the code, or open the link in the email on this device.",
+          { to: sentTo.channel === "sms" ? sentTo.phone : sentTo.email },
+        )}
+        footer={
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 font-medium text-brand hover:underline"
+            onClick={() => {
+              setStep("id");
+              setError("");
+            }}
+          >
+            <ArrowLeft className="size-3.5 rtl:-scale-x-100" />
+            {t(sentTo.channel === "sms" ? "Change the number" : "Change the email")}
+          </button>
+        }
+      >
+        <form className="space-y-4" onSubmit={verify} noValidate>
+          <Field
+            id="code"
+            label={t("Code")}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            dir="ltr"
+            className="[&_input]:text-center [&_input]:text-lg [&_input]:tracking-[0.4em]"
+            maxLength={12}
+            value={code}
+            onChange={(e) => setCode(normalizeCode(e.target.value).slice(0, 8))}
+            autoFocus
+          />
+          <FormError message={error} />
+          <Button type="submit" className="h-11 w-full" disabled={busy}>
+            <LogIn />
+            {busy ? t("Checking…") : t("Sign in")}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full"
+            disabled={busy || wait > 0}
+            onClick={() => void send()}
+          >
+            <MessageSquareText />
+            {wait > 0 ? t("Send again in {s}s", { s: wait }) : t("Send a new code")}
+          </Button>
+        </form>
+      </AuthLayout>
+    );
+
   return (
     <AuthLayout
       title={t("Sign in to Markazly")}
-      subtitle={t("Sign in to manage your center.")}
-      footer={
-        <>
-          {t("New to Markazly?")}{" "}
-          <Link to="/signup" className="font-medium text-brand hover:underline">
-            {t("Create an account")}
-          </Link>
-        </>
-      }
+      subtitle={t(
+        authChannel === "sms"
+          ? "Enter your mobile number and we'll text you a code. No password."
+          : "Enter your email and we'll send you a code. No password.",
+      )}
     >
-      <form className="space-y-4" onSubmit={submit} noValidate>
-        <Field
-          id="email"
-          label={t("Email")}
-          type="email"
-          autoComplete="email"
-          dir="ltr"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <div className="space-y-1.5">
+      <form className="space-y-4" onSubmit={send} noValidate>
+        {authChannel === "sms" ? (
           <Field
-            id="password"
-            label={t("Password")}
-            type="password"
-            autoComplete="current-password"
+            id="phone"
+            label={t("Mobile number")}
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel-national"
             dir="ltr"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
+            placeholder="01xxxxxxxxx"
+            value={id}
+            onChange={(e) => setId(e.target.value)}
+            autoFocus
           />
-          <div className="text-end">
-            <Link to="/forgot-password" className="text-xs font-medium text-brand hover:underline">
-              {t("Forgot password?")}
-            </Link>
-          </div>
-        </div>
+        ) : (
+          <Field
+            id="email"
+            label={t("Email")}
+            type="email"
+            autoComplete="email"
+            dir="ltr"
+            value={id}
+            onChange={(e) => setId(e.target.value)}
+            autoFocus
+          />
+        )}
         <FormError message={error} />
-        <Button type="submit" className="h-10 w-full" disabled={busy}>
-          <LogIn />
-          {busy ? t("Signing in…") : t("Sign in")}
+        <Button type="submit" className="h-11 w-full" disabled={busy}>
+          <MessageSquareText />
+          {busy ? t("Sending…") : t("Send code")}
         </Button>
       </form>
     </AuthLayout>

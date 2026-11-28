@@ -1,4 +1,4 @@
-# Markazly architecture (as of 28 November 2026)
+# Markazly architecture (as of 28 November 2026, step 3: sign-in and roles)
 
 This describes the working tree at `104606b`. Four of its commits (`9ca8797`…`104606b`: persisted catalog,
 ledger/attendance schema, sprint report) are not on `origin/main` yet. The live site matches `cb00437`.
@@ -23,9 +23,11 @@ ledger/attendance schema, sprint report) are not on `origin/main` yet. The live 
 | --- | --- | --- |
 | `index.tsx` | `/` | Landing page (light/dark), CTA to `/demo` |
 | `demo.tsx` | `/demo` | Sets the session flag (`enterDemo`, `src/lib/demo-mode.tsx`) and redirects to `/overview` |
-| `login.tsx`, `signup.tsx`, `forgot-password.tsx`, `reset-password.tsx` | | Supabase email + password (`src/lib/auth.tsx`) |
-| `onboarding.tsx` | `/onboarding` | First center via `createCenter` (`src/lib/api/centers.ts`) |
-| `_console.tsx` | layout | Guard + shell. Loads the user's centers (`getMyCenters`), students, and the persisted catalog for customer centers, then mounts `LedgerProvider` |
+| `login.tsx` | `/login` | One-time code by SMS (`VITE_AUTH_CHANNEL=sms`) or email, Egyptian numbers with Arabic digits (`src/lib/phone.ts`); name asked once. No passwords: `signup`, `forgot-password`, `reset-password` redirect here. Signed out 30 days after the code (`src/lib/auth-session.ts`) |
+| `onboarding.tsx` | `/onboarding` | First center (name + first branch) via `createCenter`; the creator is owner |
+| `invite.$token.tsx` | `/invite/$token` | Invitation link from WhatsApp: sign in, preview, accept; teacher-invited assistants wait for the owner |
+| `device.tsx` | `/device` | Pairs a shared front-desk device (anonymous account) with the owner's one-time code |
+| `_console.tsx` | layout | Guard + shell. Loads the user's centers (`getMyCenters`), students, and the persisted catalog for customer centers, then mounts `LedgerProvider`. On a shared device, `DeviceGate` (`src/components/app/device-gate.tsx`) shows the PIN screen until someone switches in; that person is the console's user. `RoleGuard` sends screens a role may not open to its home (`src/lib/access.ts`, mirroring RLS) |
 | `_console.*.tsx` | `/overview`, `/students`, `/students/$id`, `/classes`, `/attendance`, `/finance`, `/teachers`, `/reports`, `/communications`, `/settings` | The console |
 
 `src/lib/`: domain logic (`ledger.ts`, `billing.ts`, `finance.ts`, `business-date.ts`), the store
@@ -36,7 +38,7 @@ functions, `students/*`, `catalog/*`), i18n (`i18n*.ts(x)`, `l10n.ts`, `format.t
 
 | State | Customer center | Demo (`/demo`, in-browser) |
 | --- | --- | --- |
-| Account, center, branches, role | Supabase (`memberships`, `centers`, `branches`) via `useCenter()` (`src/lib/center-context.tsx`) | `LOCAL_DEMO_CENTER`, role `admin`, no account |
+| Account, center, branches, role | Supabase (`memberships`, `centers`, `branches`) via `useCenter()` (`src/lib/center-context.tsx`); staff, invitations, PINs and devices through `src/lib/api/staff.ts` (Settings) | `LOCAL_DEMO_CENTER`, role `owner`, no account |
 | Students | Supabase `students`, via `src/lib/students/source.ts` (server functions in `src/lib/api/students.ts`) | Same hooks, local store seeded from `data.ts` `students` |
 | Teachers, classes, schedules, enrollments, billing rules | Supabase (migration `20261127110000`), `src/lib/api/catalog.ts` → `buildCatalog` (`src/lib/catalog/model.ts`) | `data.ts` `teachers`, `classes`, `seedEnrollmentRules`; rule edits in memory |
 | Ledger entries | **Browser memory, starts empty** (`useState` in `LedgerProvider`) | `seedLedger` from `ledger-seed.ts` (Jun → 17 Nov 2026) |
