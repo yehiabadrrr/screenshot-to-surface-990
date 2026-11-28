@@ -17,7 +17,10 @@ import { normalizeCode, normalizeEgyptianMobile } from "@/lib/phone";
 
 /** Only same-origin paths are accepted as a post-sign-in destination. */
 const safeRedirect = (value: unknown) =>
-  typeof value === "string" && value.startsWith("/") && !value.startsWith("//")
+  typeof value === "string" &&
+  value.startsWith("/") &&
+  !value.startsWith("//") &&
+  !/^\/(login|device|onboarding)([/?#]|$)/.test(value)
     ? value
     : "/overview";
 

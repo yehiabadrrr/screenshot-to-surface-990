@@ -102,7 +102,10 @@ function DemoConsole() {
 function SignedInConsole() {
   const { status, user, isDevice } = useAuth();
   const { t } = useI18n();
-  const here = useRouterState({ select: (s) => s.location.href });
+  // Where to return after signing in, fixed when the console mounts: while leaving the console the layout briefly
+  // sees the new location (/login?redirect=…), and redirecting to that again would nest forever.
+  const current = useRouterState({ select: (s) => s.location.href });
+  const [here] = useState(current);
   const centers = useQuery({
     queryKey: ["centers", user?.id],
     queryFn: () => getMyCenters(),
