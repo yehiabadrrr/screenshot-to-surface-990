@@ -64,7 +64,6 @@ export function RecordPaymentDialog({
   const [classId, setClassId] = useState(initialStudent?.classIds[0] ?? NO_CLASS);
   const [branch, setBranch] = useState<string>(initialStudent?.branch ?? "");
   const [method, setMethod] = useState<Method>("Cash");
-  const [status, setStatus] = useState<"Completed" | "Pending">("Completed");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayIso());
   const [reference, setReference] = useState("");
@@ -90,7 +89,6 @@ export function RecordPaymentDialog({
     setReference("");
     setNote("");
     setError("");
-    setStatus("Completed");
     setDate(todayIso());
   };
   const optional = <span className="font-normal text-muted-foreground">({t("optional")})</span>;
@@ -134,7 +132,6 @@ export function RecordPaymentDialog({
                 date,
                 amount: n,
                 method,
-                status,
                 ...(classId !== NO_CLASS ? { classId } : {}),
                 ...(reference.trim() ? { reference: reference.trim() } : {}),
                 ...(note.trim() ? { note: note.trim() } : {}),
@@ -148,11 +145,7 @@ export function RecordPaymentDialog({
                   [
                     egp(n, lang),
                     t(method),
-                    t(
-                      status === "Pending"
-                        ? "pending, not counted as collected"
-                        : "counted in collections",
-                    ),
+                    t("counted in collections"),
                     outside ? t("outside the current filter") : "",
                   ]
                     .filter(Boolean)
@@ -238,22 +231,6 @@ export function RecordPaymentDialog({
                     {t(m)}
                   </SelectItem>
                 ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t("Status")}</Label>
-            <Select
-              value={status}
-              onValueChange={(v) => setStatus(v as "Completed" | "Pending")}
-              dir={dir}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="Completed">{t("Completed (money received)")}</SelectItem>
-                <SelectItem value="Pending">{t("Pending (awaiting confirmation)")}</SelectItem>
               </SelectContent>
             </Select>
           </div>

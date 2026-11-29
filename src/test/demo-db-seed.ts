@@ -38,8 +38,7 @@ const METHOD: Record<Method, string> = {
   InstaPay: "instapay",
   Fawry: "fawry",
   "Bank transfer": "bank",
-  // The database has no "Other"; the demo's few "Other" payments become wallet payments.
-  Other: "wallet",
+  Wallet: "wallet",
 };
 const TYPE: Record<LedgerEntry["type"], string> = {
   Charge: "invoice",
@@ -76,8 +75,8 @@ function time24(t: string) {
   return `${pad(h, 2)}:${m[2]}`;
 }
 
-/** Entries the seed loads: the demo ledger without pending payments (the database records only what was paid). */
-export const seededEntries = seedLedger.filter((e) => e.status === "Completed");
+/** Entries the seed loads: the demo ledger as it is. */
+export const seededEntries = seedLedger;
 
 function chunks<T>(xs: T[], n: number) {
   const out: T[][] = [];
@@ -209,14 +208,10 @@ export function buildDemoDatabaseSeedSql(): string {
     ...seededEntries.filter((e) => e.type !== "Reversal"),
     ...seededEntries.filter((e) => e.type === "Reversal"),
   ];
-  const byId = new Map(seededEntries.map((e) => [e.id, e]));
   const entryRows = ordered.map((e) => {
     const billingMonth =
       isMonthlyFee(e) && monthly.get(monthKey(e)) === 1 ? `${e.date.slice(0, 7)}-01` : null;
-    // ledger-seed.ts caps reversal days at the 17th, so one demo reversal predates its payment; the database
-    // refuses that, so the seed dates such a reversal on the payment's own date.
-    const original = e.reversesId ? byId.get(e.reversesId) : undefined;
-    const date = original && original.date > e.date ? original.date : e.date;
+    const date = e.date;
     return `(${[
       lit(entryId(e.id)),
       lit(e.id),

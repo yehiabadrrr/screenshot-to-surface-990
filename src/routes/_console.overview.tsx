@@ -308,9 +308,9 @@ function Overview() {
                 t("{n} payments recorded", { n: fmtNum(paymentsToday, lang) }),
               ],
               [
-                t("Awaiting confirmation"),
-                fmtNum(a.pending.count, lang),
-                <Money key="p" value={a.pending.amount} />,
+                t("Students owing"),
+                fmtNum(a.owing.length, lang),
+                <Money key="o" value={a.owing.reduce((sum, [, v]) => sum + v, 0)} />,
               ],
             ]}
           />
@@ -461,12 +461,9 @@ function RevenuePanel({ className }: { className?: string }) {
           hint={t("Accrued · settlement not tracked")}
         />
         <MiniStat
-          label={t("Not counted")}
-          value={<Money value={c.pending + c.reversed} />}
-          hint={t("Pending {p} · reversed {r}", {
-            p: formatMoney(c.pending, lang),
-            r: formatMoney(c.reversed, lang),
-          })}
+          label={t("Reversed")}
+          value={<Money value={c.reversed} />}
+          hint={t("{n} reversals · already deducted", { n: fmtNum(c.reversedCount, lang) })}
         />
       </dl>
       <div
@@ -547,10 +544,7 @@ function ActivityFeed() {
     const st = displayStatus(e, rev);
     const name = studentMap.get(e.studentId)?.name ?? e.studentId;
     const meta: Record<string, [typeof Plus, Tone, string]> = {
-      Payment:
-        st === "Pending"
-          ? [Hourglass, "warning", "Payment awaiting confirmation"]
-          : [Banknote, "positive", "Payment received"],
+      Payment: [Banknote, "positive", "Payment received"],
       Refund: [Undo2, "coral", "Refund issued"],
       Discount: [BadgePercent, "lavender", "Discount granted"],
       Reversal: [RotateCcw, "neutral", "Entry reversed"],
@@ -576,7 +570,7 @@ function ActivityFeed() {
             "font-medium num",
             e.type === "Payment" && st === "Completed"
               ? "text-positive"
-              : st === "Reversed" || st === "Pending"
+              : st === "Reversed"
                 ? "text-muted-foreground"
                 : "text-foreground",
             st === "Reversed" && "line-through",
@@ -858,8 +852,7 @@ function AttentionPanel({ today: day0 }: { today: string }) {
     inBranch,
   } = useScope();
   const owing = a.owing.slice(0, 4);
-  const nothing =
-    !owing.length && !a.unfinalized.length && !a.lowPackages.length && !a.pending.count;
+  const nothing = !owing.length && !a.unfinalized.length && !a.lowPackages.length;
   return (
     <Panel
       title={t("Needs attention")}
@@ -895,22 +888,6 @@ function AttentionPanel({ today: day0 }: { today: string }) {
               </Link>
             </li>
           ))}
-          {a.pending.count > 0 && (
-            <li>
-              <Link to="/finance" className="flex items-center gap-3 px-5 py-3 hover:bg-muted/50">
-                <IconTile icon={Hourglass} tone="warning" className="size-8 [&_svg]:size-4" />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-ui font-medium">
-                    {t("{n} payments awaiting confirmation", { n: fmtNum(a.pending.count, lang) })}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {t("Not counted as collected")} · <Money value={a.pending.amount} />
-                  </div>
-                </div>
-                <ArrowUpRight className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
-              </Link>
-            </li>
-          )}
           {a.lowPackages.slice(0, 3).map((pk) => (
             <li key={`${pk.studentId}-${pk.classId}`}>
               <Link

@@ -353,20 +353,6 @@ function Notifications() {
         />
       ),
     });
-  if (a.pending.count > 0)
-    rows.push({
-      key: "pending",
-      icon: Hourglass,
-      tone: "bg-warning-soft text-warning",
-      title: t("{n} payments awaiting confirmation", { n: fmtNum(a.pending.count, lang) }),
-      detail: (
-        <>
-          {t("Not counted as collected")} ·{" "}
-          <bdi className="num">{formatMoney(a.pending.amount, lang)}</bdi>
-        </>
-      ),
-      link: <Link to="/finance" className="absolute inset-0" aria-label={t("Open finance")} />,
-    });
   for (const p of a.lowPackages.slice(0, 2))
     rows.push({
       key: `pkg-${p.studentId}-${p.classId}`,

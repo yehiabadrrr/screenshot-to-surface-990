@@ -336,7 +336,6 @@ export function LedgerProvider({
       date: todayIso(),
       amount: rule.price,
       packageSessions: rule.sessions,
-      status: "Completed",
       enteredBy: CURRENT_USER.name,
       enteredAt: new Date().toISOString(),
       note: `Package · ${rule.sessions} sessions`,

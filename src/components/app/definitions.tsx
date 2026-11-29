@@ -1,22 +1,18 @@
 const DEFS: [string, string][] = [
-  ["Billed revenue", "Tuition charges issued in the period, before discounts."],
+  [
+    "Billed revenue",
+    "Tuition charges issued in the period, before discounts, minus charges reversed in it.",
+  ],
   [
     "Discounts",
     "Reductions granted on charges (e.g. sibling discount). Net billed = billed revenue − discounts.",
   ],
-  [
-    "Gross collections",
-    "Completed payments dated in the period. Pending and reversed payments are not included.",
-  ],
-  ["Refunds", "Completed money returned to students in the period."],
+  ["Gross collections", "Payments dated in the period, minus payments reversed in it."],
+  ["Refunds", "Money returned to students in the period, minus refunds reversed in it."],
   ["Net collections", "Gross collections − refunds."],
   [
-    "Pending",
-    "Payments awaiting confirmation (e.g. bank transfer not yet cleared). Shown separately; not collected and not applied to balances.",
-  ],
-  [
     "Reversed",
-    "Transactions cancelled by a reversal record with a reason. Excluded from every total; both records stay in the history.",
+    "Reversals recorded in the period, each with a reason. A reversal counts on its own date and is already deducted from the figures above, so earlier months never change. Both records stay in the history.",
   ],
   [
     "Outstanding receivables",

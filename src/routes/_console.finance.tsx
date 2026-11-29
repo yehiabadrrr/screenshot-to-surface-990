@@ -87,7 +87,7 @@ const methodColor: Record<Method, string> = {
   InstaPay: "bg-chart-1",
   Fawry: "bg-chart-4",
   "Bank transfer": "bg-chart-3",
-  Other: "bg-muted-foreground",
+  Wallet: "bg-muted-foreground",
 };
 const typeMeta: Record<string, [typeof Wallet, Tone]> = {
   Payment: [Wallet, "positive"],
@@ -348,18 +348,10 @@ function FinancePage() {
                 ))}
             </div>
           </div>
-          <div className="mt-4 grid gap-2 border-t pt-4 text-xs sm:grid-cols-2">
-            <div className="flex items-center gap-2 rounded-lg bg-warning-soft px-3 py-2">
-              <Hourglass className="size-4 shrink-0 text-warning" />
-              <span className="min-w-0 flex-1">{t("Pending · not counted")}</span>
-              <b className="font-medium num">
-                <Money value={c.pending} />
-              </b>
-              <span className="text-muted-foreground num">({fmtNum(c.pendingCount, lang)})</span>
-            </div>
+          <div className="mt-4 grid gap-2 border-t pt-4 text-xs">
             <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2">
               <RotateCcw className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1">{t("Reversed · not counted")}</span>
+              <span className="min-w-0 flex-1">{t("Reversed · already deducted")}</span>
               <b className="font-medium num">
                 <Money value={c.reversed} />
               </b>
@@ -430,7 +422,7 @@ function FinancePage() {
       </div>
 
       {/* Secondary figures */}
-      <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <MiniStat
           tone="lavender"
           icon={BadgePercent}
@@ -446,18 +438,11 @@ function FinancePage() {
           hint={t("Paid back to students")}
         />
         <MiniStat
-          tone="warning"
-          icon={Hourglass}
-          label={t("Pending")}
-          value={<Money value={c.pending} />}
-          hint={t("{n} payments · not counted", { n: fmtNum(c.pendingCount, lang) })}
-        />
-        <MiniStat
           tone="neutral"
           icon={RotateCcw}
           label={t("Reversed")}
           value={<Money value={c.reversed} />}
-          hint={t("{n} entries · not counted", { n: fmtNum(c.reversedCount, lang) })}
+          hint={t("{n} reversals · already deducted", { n: fmtNum(c.reversedCount, lang) })}
         />
         <MiniStat
           tone="positive"
@@ -518,7 +503,7 @@ function FinancePage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {["all", "Completed", "Pending", "Reversed"].map((x) => (
+                {["all", "Completed", "Reversed"].map((x) => (
                   <SelectItem key={x} value={x}>
                     {x === "all" ? t("All statuses") : t(x)}
                   </SelectItem>
@@ -684,12 +669,7 @@ function FinancePage() {
                       <bdi>{t(x.enteredBy)}</bdi>
                     </td>
                     <td className="px-3">
-                      <Pill
-                        tone={
-                          st === "Completed" ? "positive" : st === "Pending" ? "warning" : "neutral"
-                        }
-                        dot
-                      >
+                      <Pill tone={st === "Completed" ? "positive" : "neutral"} dot>
                         {t(st)}
                       </Pill>
                     </td>
@@ -771,12 +751,7 @@ function FinancePage() {
                     {x.method ? ` · ${t(x.method)}` : ""} · {shortDateL(x.date, lang)}
                   </div>
                   <div className="mt-1.5">
-                    <Pill
-                      tone={
-                        st === "Completed" ? "positive" : st === "Pending" ? "warning" : "neutral"
-                      }
-                      dot
-                    >
+                    <Pill tone={st === "Completed" ? "positive" : "neutral"} dot>
                       {t(st)}
                     </Pill>
                   </div>

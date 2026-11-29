@@ -1,5 +1,9 @@
 /** Arabic strings introduced by the 2026 redesign. Keys are the English text. */
 export const arUi: Record<string, string> = {
+  Wallet: "محفظة",
+  "Students owing": "طلاب عليهم فلوس",
+  "Reversed · already deducted": "ملغى · اتخصم بالفعل",
+  "{n} reversals · already deducted": "{n} إلغاء · اتخصم بالفعل",
   // Shell
   "Daily operations": "العمليات اليومية",
   "Back office": "الإدارة الخلفية",
@@ -244,19 +248,17 @@ export const arUi: Record<string, string> = {
   "How these numbers are calculated": "كيف تُحسب هذه الأرقام",
   "Every figure follows the month and branch selected above. A month in progress runs to today and is compared with the same days of the previous month.":
     "كل رقم يتبع الشهر والفرع المحددين أعلاه. الشهر الجاري يُحتسب حتى اليوم ويُقارن بالأيام نفسها من الشهر السابق.",
-  "Tuition charges issued in the period, before discounts.":
-    "رسوم الدراسة الصادرة في الفترة قبل الخصومات.",
+  "Tuition charges issued in the period, before discounts, minus charges reversed in it.":
+    "رسوم الدراسة الصادرة في الفترة قبل الخصومات، ناقص الرسوم اللي اتلغت فيها.",
   "Reductions granted on charges (e.g. sibling discount). Net billed = billed revenue − discounts.":
     "تخفيضات على الرسوم (مثل خصم الإخوة). صافي المفوتر = الإيرادات المفوترة − الخصومات.",
-  "Completed payments dated in the period. Pending and reversed payments are not included.":
-    "المدفوعات المكتملة المؤرخة في الفترة. لا تشمل المدفوعات المعلقة أو الملغاة.",
-  "Completed money returned to students in the period.":
-    "المبالغ المكتملة المردودة للطلاب في الفترة.",
+  "Payments dated in the period, minus payments reversed in it.":
+    "المدفوعات المؤرخة في الفترة، ناقص المدفوعات اللي اتلغت فيها.",
+  "Money returned to students in the period, minus refunds reversed in it.":
+    "الفلوس اللي رجعت للطلاب في الفترة، ناقص المرتجعات اللي اتلغت فيها.",
   "Gross collections − refunds.": "إجمالي التحصيل − المرتجعات.",
-  "Payments awaiting confirmation (e.g. bank transfer not yet cleared). Shown separately; not collected and not applied to balances.":
-    "مدفوعات بانتظار التأكيد (مثل تحويل بنكي لم يُقيَّد بعد). تظهر منفصلة؛ لا تُحتسب تحصيلًا ولا تُطبَّق على الأرصدة.",
-  "Transactions cancelled by a reversal record with a reason. Excluded from every total; both records stay in the history.":
-    "معاملات أُلغيت بقيد إلغاء مع سبب. مستبعدة من كل الإجماليات؛ ويبقى القيدان في السجل.",
+  "Reversals recorded in the period, each with a reason. A reversal counts on its own date and is already deducted from the figures above, so earlier months never change. Both records stay in the history.":
+    "قيود الإلغاء المسجلة في الفترة، كل واحد بسببه. الإلغاء بيتحسب في يومه ومخصوم بالفعل من الأرقام اللي فوق، فالشهور اللي فاتت ما بتتغيرش. والقيدين بيفضلوا في السجل.",
   "Sum of what students owe at the end of the period: charges − discounts − payments + refunds, where positive.":
     "مجموع ما يدين به الطلاب في نهاية الفترة: الرسوم − الخصومات − المدفوعات + المرتجعات، حيث يكون موجبًا.",
   "Credit students have paid ahead, at the end of the period (the same formula, where negative).":

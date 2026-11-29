@@ -1001,9 +1001,7 @@ function TxnList({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="break-words text-sm font-medium">{label(entry)}</span>
-                    {status !== "Completed" && (
-                      <Pill tone={status === "Pending" ? "warning" : "neutral"}>{t(status)}</Pill>
-                    )}
+                    {status !== "Completed" && <Pill tone="neutral">{t(status)}</Pill>}
                   </div>
                   <div className="mt-0.5 break-words text-xs text-muted-foreground">
                     <bdi dir="ltr">{entry.id}</bdi> · {shortDateL(entry.date, lang)} ·{" "}

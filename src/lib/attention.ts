@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { balancesAsOf, computeMetrics, packageRemaining, sessionIdFor } from "./money-engine";
+import { balancesAsOf, packageRemaining, sessionIdFor } from "./money-engine";
 import { classWeekdays, weekdayOf } from "./schedule";
 import { useLedger } from "./ledger-store";
 import { attendanceLabel, cairoNow, classStartMinutes } from "./overview-display";
@@ -56,23 +56,17 @@ export function useAttention() {
     }
     lowPackages.sort((a, b) => a.remaining - b.remaining);
 
-    const metrics = computeMetrics(entries, filter);
     const owing = [...balancesAsOf(entries, filter.to, filter.branch)]
       .filter(([, v]) => v > 0)
       .sort((a, b) => b[1] - a[1]);
 
-    const count =
-      unfinalized.length +
-      lowPackages.length +
-      (metrics.pendingCount > 0 ? 1 : 0) +
-      (owing.length > 0 ? 1 : 0);
+    const count = unfinalized.length + lowPackages.length + (owing.length > 0 ? 1 : 0);
     return {
       ready: !!clock,
       today,
       todaysClasses,
       unfinalized,
       lowPackages,
-      pending: { count: metrics.pendingCount, amount: metrics.pending },
       owing,
       count,
     };

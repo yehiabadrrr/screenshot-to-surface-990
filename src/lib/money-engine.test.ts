@@ -2,6 +2,9 @@
  * The money engine against the demo ledger (src/lib/ledger-seed.ts, 300 students, June → 17 November 2026).
  * Every expected value is a figure the console showed before step 4. These tests must keep passing when the
  * console's real centers move to Supabase; a deliberate rule change updates the numbers here, in the same commit.
+ * Step 4 (no pending status; reversals count on their own date) removed the 9 pending transfers and left every
+ * other amount unchanged, since all demo reversals fall in the same month as their payment. Payment counts by method
+ * now count every payment recorded in the period, reversed ones included (as finance_summaries does): +5.
  * All amounts are integer piastres.
  */
 import { describe, expect, it } from "vitest";
@@ -35,8 +38,8 @@ const byMethod = (f: Filter) =>
   computeMetrics(seedLedger, f).byMethod.map((x) => [x.method, x.amount, x.count]);
 
 describe("demo ledger", () => {
-  it("has the same entries", () => {
-    expect(seedLedger).toHaveLength(5341);
+  it("has the same entries, without the 9 pending transfers it used to have", () => {
+    expect(seedLedger).toHaveLength(5332);
   });
 });
 
@@ -49,8 +52,6 @@ describe("period metrics", () => {
       grossCollections: 39489000,
       refunds: 25000,
       netCollections: 39464000,
-      pending: 0,
-      pendingCount: 0,
       reversed: 308000,
       reversedCount: 3,
       outstanding: 5735000,
@@ -58,11 +59,11 @@ describe("period metrics", () => {
       studentsOwing: 59,
     });
     expect(byMethod(OCT)).toEqual([
-      ["Cash", 20152000, 210],
+      ["Cash", 20152000, 211],
       ["InstaPay", 9727500, 100],
-      ["Fawry", 5329500, 43],
-      ["Bank transfer", 2960500, 34],
-      ["Other", 1319500, 12],
+      ["Fawry", 5329500, 44],
+      ["Bank transfer", 2960500, 35],
+      ["Wallet", 1319500, 12],
     ]);
     expect(computeMetrics(seedLedger, OCT).refundsByMethod.map((x) => x.amount)).toEqual([
       25000, 0, 0, 0, 0,
@@ -77,8 +78,6 @@ describe("period metrics", () => {
       grossCollections: 32010000,
       refunds: 170000,
       netCollections: 31840000,
-      pending: 476000,
-      pendingCount: 9,
       reversed: 218000,
       reversedCount: 2,
       outstanding: 10173000,
@@ -86,11 +85,11 @@ describe("period metrics", () => {
       studentsOwing: 106,
     });
     expect(byMethod(NOV)).toEqual([
-      ["Cash", 18484000, 165],
-      ["InstaPay", 7126000, 68],
+      ["Cash", 18484000, 166],
+      ["InstaPay", 7126000, 69],
       ["Fawry", 2415000, 27],
       ["Bank transfer", 2774000, 23],
-      ["Other", 1211000, 11],
+      ["Wallet", 1211000, 11],
     ]);
     expect(computeMetrics(seedLedger, NOV).refundsByMethod.map((x) => x.amount)).toEqual([
       150000, 20000, 0, 0, 0,

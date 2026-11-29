@@ -14,24 +14,20 @@ import type { ClassItem, Teacher } from "./data";
  * Ledger
  * ==================================================================================================== */
 /**
- * Markazly ledger: the single source for every financial figure.
- *
- * Definitions (all amounts in integer piastres, see src/lib/money.ts; filtered by period + branch of the entry):
- * - Billed revenue (gross): tuition charges issued in the period.
- * - Discounts: reductions granted on charges in the period.
- * - Net billed: billed revenue − discounts.
- * - Gross collections: completed, non-reversed payments dated in the period.
- * - Refunds: completed, non-reversed money returned to students in the period.
- * - Net collections: gross collections − refunds.
- * - Pending: payments awaiting confirmation. Excluded from collections and balances.
- * - Reversed: entries cancelled by a Reversal record. Excluded from every total;
- *   the original and the reversal both stay in the ledger as the audit trail.
- * - Student balance (as of a date): charges − discounts − payments + refunds.
- *   Positive = owes (outstanding receivable). Negative = prepaid credit.
- * - Outstanding receivables: sum of positive balances as of period end.
- * - Prepaid balances: sum of negative balances (shown positive) as of period end.
+ * Definitions (all amounts in integer piastres; filtered by period + the entry's branch). They are the database's
+ * (views in migration 20261128130000, finance_summaries in 20261129100000), and src/test/engine-sql-parity.test.ts
+ * proves both give the same figures for the demo ledger:
+ * - Effective date: every entry counts on its own business date, and a reversal subtracts the original's effect
+ *   on the reversal's own date. A closed period never changes after the fact.
+ * - Billed revenue (gross): invoices dated in the period, net of invoice reversals dated in it.
+ * - Discounts, gross collections (payments), refunds: the same rule for their own type.
+ * - Net billed = billed − discounts. Net collections = gross collections − refunds.
+ * - Reversed: reversals dated in the period (amount and count). Already netted out of the figures above.
+ * - Student balance (as of a date): invoices − discounts − payments + refunds, each net of its reversals, dated
+ *   on or before that date. Positive = owes (outstanding receivable). Negative = prepaid credit.
+ * - Outstanding receivables: sum of positive balances as of period end. Prepaid: sum of negative ones, shown positive.
  */
-export const METHODS = ["Cash", "InstaPay", "Fawry", "Bank transfer", "Other"] as const;
+export const METHODS = ["Cash", "InstaPay", "Fawry", "Bank transfer", "Wallet"] as const;
 export type Method = (typeof METHODS)[number];
 /** PackageUse consumes one prepaid session; it has no money effect (amount 0). */
 export type EntryType = "Charge" | "Payment" | "Refund" | "Discount" | "Reversal" | "PackageUse";
@@ -47,7 +43,6 @@ export interface LedgerEntry {
   /** Integer piastres, always positive; the type decides the direction. */
   amount: number;
   method?: Method | undefined;
-  status: "Completed" | "Pending";
   reference?: string | undefined;
   note?: string | undefined;
   enteredBy: string;
@@ -55,6 +50,8 @@ export interface LedgerEntry {
   enteredAt: string;
   /** Reversal → the entry it cancels. */
   reversesId?: string | undefined;
+  /** On a Reversal: the type of the entry it cancels (its effect is the opposite of that entry's). */
+  reversesType?: EntryType | undefined;
   /** Replacement payment → the entry it corrects. */
   replacesId?: string | undefined;
   reason?: string | undefined;
@@ -71,40 +68,73 @@ export interface Filter {
   to: string;
   branch: string | "all";
 }
-export type DisplayStatus = "Completed" | "Pending" | "Reversed";
+export type DisplayStatus = "Completed" | "Reversed";
 
 export const reversedIds = (entries: LedgerEntry[]) =>
   new Set(entries.filter((e) => e.type === "Reversal" && e.reversesId).map((e) => e.reversesId!));
 
 export function displayStatus(e: LedgerEntry, reversed: Set<string>): DisplayStatus {
-  if (reversed.has(e.id)) return "Reversed";
-  return e.status;
+  return reversed.has(e.id) ? "Reversed" : "Completed";
 }
 
-/** Counts toward totals: completed and not reversed. Reversal rows themselves never count. */
-const counts = (e: LedgerEntry, reversed: Set<string>) =>
-  e.type !== "Reversal" &&
-  e.type !== "PackageUse" &&
-  e.status === "Completed" &&
-  !reversed.has(e.id);
+type Originals = Map<string, LedgerEntry>;
+/**
+ * The money kind an entry affects, its sign and its method. A reversal affects its original's kind with sign −1
+ * and keeps the original's method (as the database copies it onto the reversal).
+ */
+export function effectOf(e: LedgerEntry, originals: Originals) {
+  if (e.type !== "Reversal") return { kind: e.type, sign: 1 as const, method: e.method };
+  const o = e.reversesId ? originals.get(e.reversesId) : undefined;
+  return {
+    kind: e.reversesType ?? o?.type ?? ("PackageUse" as EntryType),
+    sign: -1 as const,
+    method: e.method ?? o?.method,
+  };
+}
+const typesById = (entries: LedgerEntry[]): Originals => new Map(entries.map((e) => [e.id, e]));
+/** Effect on the student's balance: + owes more, − owes less. */
+const BALANCE_SIGN: Partial<Record<EntryType, 1 | -1>> = {
+  Charge: 1,
+  Refund: 1,
+  Payment: -1,
+  Discount: -1,
+};
 
 const inBranch = (e: LedgerEntry, branch: Filter["branch"]) =>
   branch === "all" || e.branch === branch;
 const inRange = (e: LedgerEntry, f: Filter) =>
   e.date >= f.from && e.date <= f.to && inBranch(e, f.branch);
-const sum = (xs: LedgerEntry[]) => xs.reduce((s, e) => s + e.amount, 0);
+
+/** Signed amount of every entry in the window whose effect is `kind`, e.g. payments net of their reversals. */
+function signedSum(
+  entries: LedgerEntry[],
+  types: Originals,
+  f: Filter,
+  kind: EntryType,
+  extra: (e: LedgerEntry, effect: ReturnType<typeof effectOf>) => boolean = () => true,
+) {
+  let total = 0;
+  for (const e of entries) {
+    if (!inRange(e, f)) continue;
+    const x = effectOf(e, types);
+    if (x.kind === kind && extra(e, x)) total += x.sign * e.amount;
+  }
+  return total;
+}
 
 export function balancesAsOf(
   entries: LedgerEntry[],
   asOf: string,
   branch: Filter["branch"] = "all",
 ) {
-  const reversed = reversedIds(entries);
+  const types = typesById(entries);
   const map = new Map<string, number>();
   for (const e of entries) {
-    if (e.date > asOf || !inBranch(e, branch) || !counts(e, reversed)) continue;
-    const sign = e.type === "Charge" || e.type === "Refund" ? 1 : -1; // Payment, Discount reduce
-    map.set(e.studentId, (map.get(e.studentId) ?? 0) + sign * e.amount);
+    if (e.date > asOf || !inBranch(e, branch)) continue;
+    const x = effectOf(e, types);
+    const s = BALANCE_SIGN[x.kind];
+    if (!s) continue;
+    map.set(e.studentId, (map.get(e.studentId) ?? 0) + s * x.sign * e.amount);
   }
   return map;
 }
@@ -116,32 +146,27 @@ export interface Metrics {
   grossCollections: number;
   refunds: number;
   netCollections: number;
-  pending: number;
-  pendingCount: number;
   reversed: number;
   reversedCount: number;
   outstanding: number;
   prepaid: number;
   studentsOwing: number;
+  /** Payments by method, net of their reversals; count = payment entries dated in the period. */
   byMethod: { method: Method; amount: number; count: number }[];
   refundsByMethod: { method: Method; amount: number }[];
 }
 
 export function computeMetrics(entries: LedgerEntry[], f: Filter): Metrics {
-  const reversed = reversedIds(entries);
-  const period = entries.filter((e) => inRange(e, f));
-  const live = period.filter((e) => counts(e, reversed));
-  const of = (t: EntryType) => live.filter((e) => e.type === t);
-  const payments = of("Payment");
-  const refundsL = of("Refund");
-  const billed = sum(of("Charge"));
-  const discounts = sum(of("Discount"));
-  const grossCollections = sum(payments);
-  const refunds = sum(refundsL);
-  const pendingL = period.filter(
-    (e) => e.type === "Payment" && e.status === "Pending" && !reversed.has(e.id),
+  const types = typesById(entries);
+  const of = (kind: EntryType, extra?: Parameters<typeof signedSum>[4]) =>
+    signedSum(entries, types, f, kind, extra);
+  const billed = of("Charge");
+  const discounts = of("Discount");
+  const grossCollections = of("Payment");
+  const refunds = of("Refund");
+  const reversals = entries.filter(
+    (e) => e.type === "Reversal" && inRange(e, f) && effectOf(e, types).kind !== "PackageUse",
   );
-  const reversedL = period.filter((e) => reversed.has(e.id));
   const balances = balancesAsOf(entries, f.to, f.branch);
   let outstanding = 0,
     prepaid = 0,
@@ -159,45 +184,38 @@ export function computeMetrics(entries: LedgerEntry[], f: Filter): Metrics {
     grossCollections,
     refunds,
     netCollections: grossCollections - refunds,
-    pending: sum(pendingL),
-    pendingCount: pendingL.length,
-    reversed: sum(reversedL),
-    reversedCount: reversedL.length,
+    reversed: reversals.reduce((s, e) => s + e.amount, 0),
+    reversedCount: reversals.length,
     outstanding,
     prepaid,
     studentsOwing,
-    byMethod: METHODS.map((m) => {
-      const xs = payments.filter((e) => e.method === m);
-      return { method: m, amount: sum(xs), count: xs.length };
-    }),
+    byMethod: METHODS.map((m) => ({
+      method: m,
+      amount: of("Payment", (_e, x) => x.method === m),
+      count: entries.filter((e) => e.type === "Payment" && e.method === m && inRange(e, f)).length,
+    })),
     refundsByMethod: METHODS.map((m) => ({
       method: m,
-      amount: sum(refundsL.filter((e) => e.method === m)),
+      amount: of("Refund", (_e, x) => x.method === m),
     })),
   };
 }
 
-/** Gross collections attributed to a set of classes (used for % teacher payouts). */
+/** Gross collections attributed to a set of classes (used for % teacher payouts), net of reversals. */
 export function collectionsForClasses(entries: LedgerEntry[], f: Filter, classIds: Set<string>) {
-  const reversed = reversedIds(entries);
-  return sum(
-    entries.filter(
-      (e) =>
-        e.type === "Payment" &&
-        e.classId &&
-        classIds.has(e.classId) &&
-        inRange(e, f) &&
-        counts(e, reversed),
-    ),
+  return signedSum(entries, typesById(entries), f, "Payment", (e) =>
+    Boolean(e.classId && classIds.has(e.classId)),
   );
 }
 
 export function billedByClass(entries: LedgerEntry[], f: Filter) {
-  const reversed = reversedIds(entries);
+  const types = typesById(entries);
   const map = new Map<string, number>();
   for (const e of entries) {
-    if (e.type !== "Charge" || !e.classId || !inRange(e, f) || !counts(e, reversed)) continue;
-    map.set(e.classId, (map.get(e.classId) ?? 0) + e.amount);
+    if (!e.classId || !inRange(e, f)) continue;
+    const x = effectOf(e, types);
+    if (x.kind !== "Charge") continue;
+    map.set(e.classId, (map.get(e.classId) ?? 0) + x.sign * e.amount);
   }
   return map;
 }
@@ -251,8 +269,8 @@ export function appendPayment(
 }
 
 /**
- * Correct a completed entry without editing it: append a Reversal (with reason),
- * and optionally a replacement payment with the corrected amount.
+ * Correct an entry without editing it: append a Reversal (with reason) and optionally a replacement with the
+ * corrected amount, both dated `opts.date` (today). Mirrors correct_entry() in SQL.
  */
 export function correctEntry(
   entries: LedgerEntry[],
@@ -276,10 +294,10 @@ export function correctEntry(
     date: opts.date,
     amount: original.amount,
     method: original.method,
-    status: "Completed",
     enteredBy: opts.by,
     enteredAt: now,
     reversesId: id,
+    reversesType: original.type,
     reason: opts.reason.trim(),
   };
   next.push(reversal);
@@ -288,7 +306,8 @@ export function correctEntry(
     replacement = {
       ...original,
       id: nextTxnId(next),
-      date: original.date,
+      // Dated today like the reversal (as correct_entry in SQL), so the original's period does not change.
+      date: opts.date,
       amount: opts.correctedAmount,
       enteredBy: opts.by,
       enteredAt: now,
@@ -438,7 +457,6 @@ function entryFor(
     classId: s.classId,
     branch: s.branch,
     date,
-    status: "Completed" as const,
     enteredBy: s.by,
     enteredAt: s.now,
     sessionId: s.sessionId,
@@ -542,7 +560,7 @@ export function amendAttendance(entries: LedgerEntry[], a: AmendInput) {
       branch: a.branch,
       date: a.today,
       amount: existing.amount,
-      status: "Completed",
+      reversesType: existing.type,
       enteredBy: a.by,
       enteredAt: a.now,
       reversesId: existing.id,
@@ -645,19 +663,10 @@ export function teacherPayables(
     );
 }
 
-/** Students billed in the window = active students for the period. */
+/** Students with an invoice dated in the window (billed_students in finance_summaries). */
 export function billedStudents(entries: LedgerEntry[], f: Filter) {
-  const rev = reversedIds(entries);
   const ids = new Set<string>();
-  for (const e of entries)
-    if (
-      e.type === "Charge" &&
-      !rev.has(e.id) &&
-      e.date >= f.from &&
-      e.date <= f.to &&
-      (f.branch === "all" || e.branch === f.branch)
-    )
-      ids.add(e.studentId);
+  for (const e of entries) if (e.type === "Charge" && inRange(e, f)) ids.add(e.studentId);
   return ids.size;
 }
 
