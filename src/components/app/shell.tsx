@@ -32,6 +32,7 @@ import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 import { useLedger, monthLabel } from "@/lib/ledger-store";
 import { useAttention } from "@/lib/attention";
+import { UnsavedBar } from "@/components/app/unsaved";
 import { initials } from "@/lib/center-config";
 import { useCenter, roleLabel } from "@/lib/center-context";
 import { useQueryClient } from "@tanstack/react-query";
@@ -684,8 +685,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           {publicDemo ? (
             <PublicDemoBanner />
+          ) : !demo ? (
+            /* Real centers: everything is saved; the strip appears only while changes are saving or unsaved. */
+            <UnsavedBar />
           ) : (
-            /* Students persist; classes, ledger and attendance are still demo data in Phase 1. */
+            /* The signed-in Demo Center keeps its sample ledger and attendance in this tab. */
             <div
               className="flex items-center justify-center gap-1.5 border-t bg-warning-soft px-4 py-1 text-meta text-foreground"
               title={t(
@@ -693,7 +697,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               )}
             >
               <span className="size-1.5 shrink-0 rounded-full bg-warning" />
-              <span className="font-medium">{t(demo ? "Demo Center" : "Demo data")}</span>
+              <span className="font-medium">{t("Demo Center")}</span>
               <span className="hidden text-muted-foreground sm:inline">
                 ·{" "}
                 {t(

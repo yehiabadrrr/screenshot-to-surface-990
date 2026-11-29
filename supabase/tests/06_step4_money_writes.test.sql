@@ -2,7 +2,7 @@
 -- and the finance figures. Run with `supabase test db` (pgTAP). Also runs in `npm test` on PGlite.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(43);
+select plan(45);
 
 -- ---------------------------------------------------------------------------
 -- Fixture: Center A with owner, front desk (two devices: the desk and the owner's phone), assistant and teacher.
@@ -155,6 +155,8 @@ select is((select count(*)::int from public.ledger_entries e join public.session
             where s.class_id = 'f6a00000-0000-4000-8000-000000000001'), 1, 'and posts nothing twice');
 select throws_ok($$ select public.approve_session((select id from public.sessions where class_id = 'f6a00000-0000-4000-8000-000000000001'),
   'd6300000-0000-4000-8000-000000000002') $$, '55000', null, 'a different approval of the same session is refused');
+select is((select approved_by_name from public.sessions where class_id = 'f6a00000-0000-4000-8000-000000000001'), 'Desk A',
+  'the session names who approved it');
 
 select set_config('request.jwt.claims', '{"sub":"a6000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
 select is(public.amend_attendance((select id from public.sessions where class_id = 'f6a00000-0000-4000-8000-000000000001'),
@@ -164,6 +166,8 @@ select is(public.amend_attendance((select id from public.sessions where class_id
   'retrying an amendment returns the same amendment');
 select is((select count(*)::int from public.attendance_amendments where request_id = 'd6400000-0000-4000-8000-000000000001'), 1,
   'which is recorded once');
+select is((select amended_by_name from public.attendance_amendments where request_id = 'd6400000-0000-4000-8000-000000000001'), 'Owner A',
+  'and names who made it');
 
 -- ---------------------------------------------------------------------------
 -- Read models

@@ -22,7 +22,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useCenter } from "@/lib/center-context";
-import { METHODS, balancesAsOf, type Method } from "@/lib/money-engine";
+import { METHODS, type Method } from "@/lib/money-engine";
+import { useBalances, useMoneyWrites } from "@/lib/money/hooks";
+import { newKey } from "@/lib/money/save-queue";
 import { useLedger, todayIso } from "@/lib/ledger-store";
 import { useI18n } from "@/lib/i18n";
 import { egp } from "@/lib/format";
@@ -44,14 +46,10 @@ export function RecordPaymentDialog({
 }) {
   const { t, lang } = useI18n();
   const dir = lang === "ar" ? "rtl" : "ltr";
-  const {
-    entries,
-    students,
-    recordPayment,
-    filter,
-    currentUser: CURRENT_USER,
-    classById,
-  } = useLedger();
+  const { students, filter, currentUser: CURRENT_USER, classById } = useLedger();
+  const writes = useMoneyWrites();
+  // One idempotency key per opening of the dialog: submitting twice can only record one payment.
+  const [submissionKey, setSubmissionKey] = useState(newKey);
   const { branchNames: branches } = useCenter();
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
@@ -70,10 +68,12 @@ export function RecordPaymentDialog({
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const s = students.find((x) => x.id === sid);
-  const balance = useMemo(
-    () => (s ? (balancesAsOf(entries, todayIso()).get(s.id) ?? 0) : 0),
-    [entries, s],
-  );
+  const balances = useBalances(s ? [s.id] : []);
+  const balance = s ? (balances.data?.get(s.id) ?? 0) : 0;
+  // Real centers: the database dates the payment today and books it to the class's branch (else the student's).
+  const fixed = !writes.local;
+  const bookedBranch =
+    (classId !== NO_CLASS ? classById(classId)?.branch : undefined) ?? s?.branch ?? branch;
 
   const pickStudent = (id: string) => {
     setSid(id);
@@ -90,6 +90,7 @@ export function RecordPaymentDialog({
     setNote("");
     setError("");
     setDate(todayIso());
+    setSubmissionKey(newKey());
   };
   const optional = <span className="font-normal text-muted-foreground">({t("optional")})</span>;
 
@@ -108,12 +109,20 @@ export function RecordPaymentDialog({
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg" dir={dir}>
         <DialogHeader>
           <DialogTitle>{t("Record payment")}</DialogTitle>
-          <DialogDescription className="flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-xs text-foreground">
-            <Info className="mt-0.5 size-3.5 shrink-0 text-warning" />
-            {t(
-              "Demo only: this adds the payment to the sample data in this tab. It is not saved to a real ledger and disappears on refresh.",
-            )}
-          </DialogDescription>
+          {writes.local ? (
+            <DialogDescription className="flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-xs text-foreground">
+              <Info className="mt-0.5 size-3.5 shrink-0 text-warning" />
+              {t(
+                "Demo only: this adds the payment to the sample data in this tab. It is not saved to a real ledger and disappears on refresh.",
+              )}
+            </DialogDescription>
+          ) : (
+            <DialogDescription className="text-xs text-muted-foreground">
+              {t(
+                "Saved to your center's ledger, dated today. A wrong entry is corrected with a reversal, never edited.",
+              )}
+            </DialogDescription>
+          )}
         </DialogHeader>
         <form
           className="grid gap-4 sm:grid-cols-2"
@@ -124,18 +133,29 @@ export function RecordPaymentDialog({
             if (!(n > 0)) return setError(t("Enter an amount greater than zero."));
             if (!date || date > todayIso())
               return setError(t("Choose a transaction date that is not in the future."));
-            if (!branch) return setError(t("Choose a branch."));
+            if (!branch && !fixed) return setError(t("Choose a branch."));
             try {
-              const entry = recordPayment({
-                studentId: s.id,
-                branch,
-                date,
-                amount: n,
-                method,
-                ...(classId !== NO_CLASS ? { classId } : {}),
-                ...(reference.trim() ? { reference: reference.trim() } : {}),
-                ...(note.trim() ? { note: note.trim() } : {}),
-              });
+              const entry = writes.recordPayment(
+                {
+                  studentId: s.id,
+                  branch: fixed ? bookedBranch : branch,
+                  date: fixed ? todayIso() : date,
+                  amount: n,
+                  method,
+                  ...(classId !== NO_CLASS ? { classId } : {}),
+                  ...(reference.trim() ? { reference: reference.trim() } : {}),
+                  ...(note.trim() ? { note: note.trim() } : {}),
+                },
+                submissionKey,
+              );
+              setOpen(false);
+              if (!writes.local) {
+                // Shown at once in the statement and lists; the header strip says if saving fails.
+                toast.success(t("Payment recorded"), {
+                  description: [egp(n, lang), t(method), t("Saving…")].join(" · "),
+                });
+                return;
+              }
               const outside =
                 date < filter.from ||
                 date > filter.to ||
@@ -216,6 +236,7 @@ export function RecordPaymentDialog({
               type="date"
               value={date}
               max={todayIso()}
+              disabled={fixed}
               onChange={(e) => setDate(e.target.value)}
             />
           </div>
@@ -236,7 +257,12 @@ export function RecordPaymentDialog({
           </div>
           <div className="space-y-1.5">
             <Label>{t("Branch")}</Label>
-            <Select value={branch} onValueChange={setBranch} dir={dir}>
+            <Select
+              value={fixed ? bookedBranch : branch}
+              onValueChange={setBranch}
+              disabled={fixed}
+              dir={dir}
+            >
               <SelectTrigger>
                 <SelectValue placeholder={t("Choose branch")} />
               </SelectTrigger>
@@ -315,7 +341,7 @@ export function RecordPaymentDialog({
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               {t("Cancel")}
             </Button>
-            <Button type="submit">{t("Add to demo data")}</Button>
+            <Button type="submit">{t(writes.local ? "Add to demo data" : "Save payment")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

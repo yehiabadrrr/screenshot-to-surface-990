@@ -21,6 +21,9 @@
 -- ---------------------------------------------------------------------------
 alter table public.sessions add column approval_request uuid unique;
 alter table public.attendance_amendments add column request_id uuid unique;
+-- Display names for "approved by" and "changed by", as ledger entries keep created_by_name.
+alter table public.sessions add column approved_by_name text check (char_length(approved_by_name) <= 120);
+alter table public.attendance_amendments add column amended_by_name text check (char_length(amended_by_name) <= 120);
 
 -- The acting person's open shift in a center, if any.
 create function public.my_open_shift(p_center uuid)
@@ -315,7 +318,8 @@ begin
     end if;
   end loop;
   update public.sessions
-     set status = 'approved', approved_at = now(), approved_by = auth.uid(), approval_request = p_request
+     set status = 'approved', approved_at = now(), approved_by = auth.uid(), approval_request = p_request,
+         approved_by_name = left(coalesce(public.member_display_name(public.acting_uid()), ''), 120)
    where id = p_session;
   return v_count;
 end;
@@ -411,8 +415,9 @@ begin
   end if;
 
   insert into public.attendance_amendments (center_id, session_id, student_id, from_status, to_status, reason,
-    reversal_id, created_entry_id, request_id)
-  values (v_session.center_id, p_session, p_student, v_from, p_status, btrim(p_reason), v_reversal, v_created, p_request)
+    reversal_id, created_entry_id, request_id, amended_by_name)
+  values (v_session.center_id, p_session, p_student, v_from, p_status, btrim(p_reason), v_reversal, v_created, p_request,
+    left(coalesce(public.member_display_name(public.acting_uid()), ''), 120))
   returning id into v_audit;
   perform set_config('markazly.amending', 'off', true);
   return v_audit;
@@ -489,6 +494,30 @@ create view public.package_balances with (security_invoker = true) as
      and not exists (select 1 from public.ledger_entries r where r.reverses_entry_id = e.id)
    group by e.center_id, e.student_id, e.class_id;
 
+-- Ledger entries as the console lists them: with the student's and class's codes, the branch's name and, on a
+-- reversal, the code and type of the entry it reverses; is_reversed when a reversal cancels it. Runs with the
+-- caller's rights.
+create view public.ledger_lines with (security_invoker = true) as
+  select e.id, e.center_id, e.entry_code, e.type, o.entry_code as reverses_code, o.type as reverses_type,
+         e.student_id, s.student_code, e.class_id, c.class_code, e.branch_id, b.name as branch_name, e.session_id,
+         e.business_date, e.amount_piastres, e.method, e.reference, e.note, e.reason, e.package_sessions,
+         e.package_overage, e.session_posting, e.shift_id, e.created_by_name, e.created_at,
+         exists (select 1 from public.ledger_entries r where r.reverses_entry_id = e.id) as is_reversed
+    from public.ledger_entries e
+    left join public.ledger_entries o on o.id = e.reverses_entry_id
+    left join public.students s on s.id = e.student_id
+    left join public.classes c on c.id = e.class_id
+    left join public.branches b on b.id = e.branch_id;
+
+-- Students with their current balance (0 without entries), so the Students list filters, counts and pages by
+-- balance in the database. Runs with the caller's rights: who cannot read the ledger sees 0.
+create view public.student_list with (security_invoker = true) as
+  select s.id, s.center_id, s.branch_id, s.student_code, s.name, s.phone, s.guardian_name, s.guardian_phone,
+         s.grade, s.status, s.joined_on, s.class_codes, s.created_by, s.created_at, s.updated_at,
+         coalesce(b.balance_piastres, 0)::bigint as balance_piastres
+    from public.students s
+    left join public.student_balances b on b.student_id = s.id;
+
 -- Present and marked sessions per student (draft and approved), for the students the caller can see. Runs with the
 -- owner's rights so front desk sees whole histories, not only today's sessions.
 create view public.student_attendance_rates as
@@ -537,5 +566,7 @@ grant execute on function public.approve_session(uuid, uuid) to authenticated;
 grant execute on function public.amend_attendance(uuid, uuid, text, text, uuid, uuid) to authenticated;
 grant execute on function public.finance_summaries(uuid, jsonb, uuid) to authenticated;
 
-revoke all on table public.package_balances, public.student_attendance_rates from public, anon, authenticated;
-grant select on table public.package_balances, public.student_attendance_rates to authenticated;
+revoke all on table public.package_balances, public.student_attendance_rates, public.ledger_lines, public.student_list
+  from public, anon, authenticated;
+grant select on table public.package_balances, public.student_attendance_rates, public.ledger_lines, public.student_list
+  to authenticated;

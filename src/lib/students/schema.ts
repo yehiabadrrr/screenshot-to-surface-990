@@ -51,7 +51,9 @@ export const listStudentsInput = z.object({
   grade: z.string().max(40).optional(),
   branchId: z.string().uuid().optional(),
   status: z.enum(STUDENT_STATUSES).optional(),
-  /** Restrict to these codes (used by the demo-balance segments until the ledger is persisted). */
+  /** Balance segment, filtered in the database (real centers; student_list view). */
+  balance: z.enum(["Owing", "Credit", "Settled"]).optional(),
+  /** Restrict to these codes (the Demo Center's in-browser balance segments). */
   codes: z
     .array(z.string().regex(/^S-\d+$/))
     .max(5000)

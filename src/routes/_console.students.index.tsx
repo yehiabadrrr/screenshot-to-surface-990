@@ -53,7 +53,9 @@ import { balancesAsOf } from "@/lib/money-engine";
 import { useLedger, todayIso } from "@/lib/ledger-store";
 import { useCenter } from "@/lib/center-context";
 import { useDemoMode } from "@/lib/demo-mode";
-import { useStudentList, errorMessage } from "@/lib/students/queries";
+import { useStudentList, useStudentSegments, errorMessage } from "@/lib/students/queries";
+import { useStudentSource } from "@/lib/students/source";
+import { useAttendanceRates, useQueuedBalanceDelta } from "@/lib/money/hooks";
 import { toStudent } from "@/lib/students/model";
 import { STUDENT_STATUSES, type ListStudentsInput } from "@/lib/students/schema";
 import { useI18n } from "@/lib/i18n";
@@ -87,7 +89,9 @@ function StudentsPage() {
   const { t, lang } = useI18n();
   const { center, branches, canEditStudents } = useCenter();
   const publicDemo = useDemoMode();
-  const { entries, students: all, classes } = useLedger();
+  const { entries, students: all, classes, demo } = useLedger();
+  const src = useStudentSource();
+  const queuedDelta = useQueuedBalanceDelta();
   const [q, setQ] = useState("");
   const [grade, setGrade] = useState("all");
   const [status, setStatus] = useState("all");
@@ -99,8 +103,12 @@ function StudentsPage() {
   const query = useDebounced(q, 250);
   const branchName = useMemo(() => new Map(branches.map((b) => [b.id, b.name])), [branches]);
 
-  // Demo-derived figures (in-memory ledger and attendance), joined to persistent students by code.
-  const balances = useMemo(() => balancesAsOf(entries, todayIso()), [entries]);
+  // The Demo Center and /demo: balances from the in-browser ledger, joined to students by code. Real centers read
+  // balances, segments and the balance filter from the database (student_list), page by page.
+  const balances = useMemo(
+    () => (demo ? balancesAsOf(entries, todayIso()) : new Map<string, number>()),
+    [demo, entries],
+  );
   const withBalance = useMemo<StudentRow[]>(
     () => all.map((s) => ({ ...s, balance: balances.get(s.id) ?? 0 })),
     [all, balances],
@@ -112,7 +120,8 @@ function StudentsPage() {
     branch: branchId === "all" ? "all" : (branchName.get(branchId) ?? ""),
     balance: "all",
   };
-  const segmentCounts = useMemo(() => {
+  const localCounts = useMemo(() => {
+    if (!demo) return undefined;
     const base = selectStudents(withBalance, filters, "name", false);
     return {
       all: base.length,
@@ -120,14 +129,24 @@ function StudentsPage() {
       Credit: base.filter((s) => s.balance < 0).length,
       Settled: base.filter((s) => s.balance === 0).length,
     };
-  }, [withBalance, query, grade, status, branchId, branchName]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [demo, withBalance, query, grade, status, branchId, branchName]); // eslint-disable-line react-hooks/exhaustive-deps
   const codes = useMemo(
     () =>
-      bal === "all"
+      !demo || bal === "all"
         ? undefined
         : withBalance.filter((s) => balanceLabel(s.balance) === bal).map((s) => s.id),
-    [bal, withBalance],
+    [demo, bal, withBalance],
   );
+  const segmentParams: ListStudentsInput = {
+    centerId: center.id,
+    q: query,
+    ...(grade !== "all" ? { grade } : {}),
+    ...(branchId !== "all" ? { branchId } : {}),
+    ...(status !== "all" ? { status: status as (typeof STUDENT_STATUSES)[number] } : {}),
+  };
+  const remoteCounts = useStudentSegments(segmentParams, !demo);
+  const segmentCounts = localCounts ??
+    remoteCounts.data ?? { all: 0, Owing: 0, Credit: 0, Settled: 0 };
 
   const params: ListStudentsInput = {
     centerId: center.id,
@@ -140,17 +159,24 @@ function StudentsPage() {
     ...(branchId !== "all" ? { branchId } : {}),
     ...(status !== "all" ? { status: status as (typeof STUDENT_STATUSES)[number] } : {}),
     ...(codes ? { codes } : {}),
+    ...(!demo && bal !== "all" ? { balance: bal as "Owing" | "Credit" | "Settled" } : {}),
   };
   const list = useStudentList(params);
   const total = list.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const storeById = useMemo(() => new Map(all.map((s) => [s.id, s])), [all]);
+  const pageCodes = (list.data?.rows ?? []).map((row) => row.student_code);
+  const rates = useAttendanceRates(demo ? [] : pageCodes);
   const view: StudentRow[] = (list.data?.rows ?? []).map((row) => {
     const s = toStudent(row, (id) => branchName.get(id) ?? "—");
     return {
       ...s,
-      attendance: storeById.get(s.id)?.attendance ?? null,
-      balance: balances.get(s.id) ?? 0,
+      attendance: demo
+        ? (storeById.get(s.id)?.attendance ?? null)
+        : (rates.data?.get(s.id) ?? null),
+      balance: demo
+        ? (balances.get(s.id) ?? 0)
+        : Number(row.balance_piastres ?? 0) + (queuedDelta.get(s.id) ?? 0),
     };
   });
 
@@ -189,8 +215,10 @@ function StudentsPage() {
     }
     setPage(0);
   };
-  const exportCsv = () => {
-    const rows = selectStudents(withBalance, { ...filters, balance: bal }, "name", false);
+  const exportCsv = async () => {
+    const rows = demo
+      ? selectStudents(withBalance, { ...filters, balance: bal }, "name", false)
+      : await allMatching();
     downloadCsv("students.csv", [
       [
         "ID",
@@ -200,8 +228,8 @@ function StudentsPage() {
         "Grade",
         "Classes",
         "Status",
-        "Demo balance",
-        "Demo attendance %",
+        demo ? "Demo balance" : "Balance",
+        demo ? "Demo attendance %" : "Attendance %",
       ],
       ...rows.map((s) => [
         s.id,
@@ -240,7 +268,22 @@ function StudentsPage() {
   );
   const statusTone = (s: StudentRow["status"]): Tone =>
     s === "Active" ? "positive" : s === "Paused" ? "warning" : "neutral";
-  const demoTag = (
+  // Every matching student with balance and attendance, fetched page by page (real centers' export).
+  const allMatching = async (): Promise<StudentRow[]> => {
+    const out: StudentRow[] = [];
+    for (let p = 0; p < 500; p++) {
+      const r = await src.list({ ...params, page: p, pageSize: 100 });
+      out.push(
+        ...r.rows.map((row) => ({
+          ...toStudent(row, (id) => branchName.get(id) ?? "—"),
+          balance: Number(row.balance_piastres ?? 0),
+        })),
+      );
+      if (out.length >= r.total || !r.rows.length) break;
+    }
+    return out;
+  };
+  const demoTag = !demo ? null : (
     <span className="ms-1 rounded bg-warning-soft px-1 py-px text-meta font-medium text-warning">
       {t("Demo")}
     </span>
@@ -289,15 +332,17 @@ function StudentsPage() {
               : "Student records are saved to your center's database.",
           )}
         </span>
-        <span className="inline-flex items-center gap-1.5">
-          <FlaskConical className="size-3.5 text-warning" />
-          {t("Balances and attendance come from demo ledger and attendance data.")}
-        </span>
+        {demo && (
+          <span className="inline-flex items-center gap-1.5">
+            <FlaskConical className="size-3.5 text-warning" />
+            {t("Balances and attendance come from demo ledger and attendance data.")}
+          </span>
+        )}
       </div>
 
       <div
         role="tablist"
-        aria-label={t("Demo balance")}
+        aria-label={t(demo ? "Demo balance" : "Balance")}
         className="mb-4 flex gap-2 overflow-x-auto pb-1"
       >
         {(["all", ...BALANCES] as const).map((key) => {
