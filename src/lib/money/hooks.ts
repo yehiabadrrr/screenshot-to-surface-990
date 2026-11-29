@@ -680,6 +680,9 @@ export function useSessions(q: {
         const sv = sessions[keyByUuid.get(a.session_id) ?? ""];
         if (sv) sv.marks[s.studentCode(a.student_id) ?? a.student_id] = appMark(a.status);
       }
+      // Entry codes of what amendments posted (postings are loaded with withPostings; else the uuid is kept).
+      const codeOf = new Map(x.postings.map((p) => [p.id, p.entry_code]));
+      const code = (id: string | null) => (id ? (codeOf.get(id) ?? id) : undefined);
       for (const m of x.amendments) {
         const sv = sessions[keyByUuid.get(m.session_id) ?? ""];
         if (sv)
@@ -690,6 +693,8 @@ export function useSessions(q: {
             by: m.amended_by_name ?? "",
             at: m.amended_at,
             reason: m.reason,
+            reversalId: code(m.reversal_id),
+            createdId: code(m.created_entry_id),
           } satisfies AuditItem);
       }
       return {

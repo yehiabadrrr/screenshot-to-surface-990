@@ -264,7 +264,9 @@ export async function sessionsBetween(
   if (q.studentId) a = a.eq("student_id", q.studentId);
   const m = db
     .from("attendance_amendments")
-    .select("session_id, student_id, from_status, to_status, reason, amended_by_name, amended_at")
+    .select(
+      "session_id, student_id, from_status, to_status, reason, reversal_id, created_entry_id, amended_by_name, amended_at",
+    )
     .in("session_id", ids)
     .order("amended_at", { ascending: true });
   const [att, am, posts] = await Promise.all([

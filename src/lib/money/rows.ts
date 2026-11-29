@@ -211,6 +211,9 @@ export type AmendmentRow = {
   from_status: DbStatus | null;
   to_status: DbStatus;
   reason: string;
+  /** The reversal and the new entry the amendment posted, if billing changed. */
+  reversal_id: string | null;
+  created_entry_id: string | null;
   amended_by_name: string | null;
   amended_at: string;
 };
