@@ -199,8 +199,13 @@ Test project, 29 November 2026 (Claude Code, at the owner's request): `202611291
 history 14/14 in sync; the five new write and read functions, `ledger_lines` and `student_list` present; realtime
 publication holds `attendance` and `sessions`; Demo Center 5,332 entries, 292 student balances totalling
 6,497,000 piastres (the engine's figure); ledger UPDATE/DELETE refused. `npm run test:rls-live` 14/14 on three runs
-(the first rerun found the two-device test changed the teacher fixture; fixed in the suite). Not yet done: the
-browser walkthrough of a signed-in real center.
+(the first rerun found the two-device test changed the teacher fixture; fixed in the suite).
+Browser walkthrough (Chrome, signed in as RLS Owner A, Arabic): found that every money server function ran in the
+browser without the auth middleware, so real centers could load and save no money ("reading 'rpc'"); fixed in
+`e5c934d`. After the fix: Overview shows the center's figures from the database and reconciles; a payment recorded
+from a student profile saved as TX-30 and the balance moved from 400 to 250 EGP; the profile's tiles no longer say
+"demo". Not yet walked: Attendance (mark, finalize, change after finalizing), Finance, the "not saved yet" / Retry
+path with the network off, and 375 px.
 
 ### Step 3 (sign-in and roles), released 28 November 2026
 
