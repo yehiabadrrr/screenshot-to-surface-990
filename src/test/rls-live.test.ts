@@ -17,6 +17,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database, MembershipRole, StaffRole } from "@/lib/supabase/types";
 import { saveClassInput, saveTeacherInput } from "@/lib/catalog/schema";
 import { writeClass, writeTeacher } from "@/lib/catalog/writes";
+import * as money from "@/lib/money/db";
 
 const env = { ...loadEnv("test", process.cwd(), ""), ...process.env } as Record<
   string,
@@ -641,6 +642,154 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
     await db.from("classes").update({ active: false }).eq("id", classId);
     await db.from("teachers").update({ active: false }).eq("id", teacherId);
   }, 60_000);
+
+  it("two devices record payments and approve a session, and both read identical balances after a refresh", async () => {
+    // Device 1: the owner's phone. Device 2: the accountant's laptop. Both use the app's own queries (money/db.ts).
+    const one = A.people.owner.client;
+    const two = A.people.accountant.client;
+    const today = (await one.rpc("cairo_today", {})).data as string;
+    // A second student in the class, so each device can mark someone different.
+    const second = await ensureRow(
+      () =>
+        one
+          .from("students")
+          .select("id")
+          .eq("center_id", A.centerId)
+          .eq("name", "RLS Probe 2 A")
+          .maybeSingle(),
+      () =>
+        one
+          .from("students")
+          .insert({
+            center_id: A.centerId,
+            branch_id: A.branchId,
+            name: "RLS Probe 2 A",
+            phone: "01000000003",
+            grade: "Adult",
+          })
+          .select("id")
+          .single(),
+      "second probe student",
+    );
+    await ensureRow(
+      () =>
+        one
+          .from("enrollments")
+          .select("id")
+          .eq("student_id", second)
+          .eq("class_id", A.classId)
+          .eq("status", "active")
+          .maybeSingle(),
+      () =>
+        one
+          .from("enrollments")
+          .insert({ center_id: A.centerId, student_id: second, class_id: A.classId })
+          .select("id")
+          .single(),
+      "second enrollment",
+    );
+    // sessions and attendance are not in the hand-written Database type.
+    const raw = (c: Client) => c as unknown as SupabaseClient;
+    const students = [A.studentId, second];
+    const balances = async (db: Client) =>
+      new Map(
+        (await money.balancesOf(db, A.centerId, students)).map((r) => [
+          r.student_id,
+          Number(r.balance_piastres),
+        ]),
+      );
+    const before = await balances(one);
+
+    // A past day with no session yet for this class (every run approves a new one; the ledger is append-only).
+    const taken = new Set(
+      must(
+        await raw(one).from("sessions").select("session_date").eq("class_id", A.classId),
+        "sessions",
+      ).map((x) => x.session_date as string),
+    );
+    let day = today;
+    for (let i = 1; taken.has(day); i++)
+      day = new Date(Date.parse(`${today}T12:00:00Z`) - i * 86_400_000).toISOString().slice(0, 10);
+
+    // Both devices at once: a payment each (one retried with its key), and a mark each in the same session.
+    const k1 = crypto.randomUUID();
+    const k2 = crypto.randomUUID();
+    const pay = (db: Client, key: string, amount: number) =>
+      money.recordPayment(db, {
+        key,
+        centerId: A.centerId,
+        studentId: A.studentId,
+        amountPiastres: amount,
+        method: "cash",
+        classId: A.classId,
+      });
+    const [p1, p2, p1again] = await Promise.all([
+      pay(one, k1, 15000),
+      pay(two, k2, 25000),
+      pay(one, k1, 15000),
+    ]);
+    expect(p1again.id).toBe(p1.id);
+    expect(p2.id).not.toBe(p1.id);
+    await Promise.all([
+      money.markAttendance(one, {
+        centerId: A.centerId,
+        classId: A.classId,
+        date: day,
+        marks: { [A.studentId]: "present" },
+      }),
+      money.markAttendance(two, {
+        centerId: A.centerId,
+        classId: A.classId,
+        date: day,
+        marks: { [second]: "present" },
+      }),
+    ]);
+    const session = must(
+      await raw(one)
+        .from("sessions")
+        .select("id")
+        .eq("class_id", A.classId)
+        .eq("session_date", day)
+        .single(),
+      "session",
+    ).id;
+    const marks = must(
+      await raw(two).from("attendance").select("student_id, status").eq("session_id", session),
+      "marks",
+    );
+    expect(marks.map((m) => `${m.student_id}=${m.status}`).sort()).toEqual(
+      students.map((id) => `${id}=present`).sort(),
+    );
+
+    // The accountant approves; a retry with the same key returns the same result; the owner's own approval is refused.
+    const approval = crypto.randomUUID();
+    expect(await money.approveSession(two, { key: approval, sessionId: session })).toBe(2);
+    expect(await money.approveSession(two, { key: approval, sessionId: session })).toBe(2);
+    await expect(
+      money.approveSession(one, { key: crypto.randomUUID(), sessionId: session }),
+    ).rejects.toThrow("This session is already approved.");
+
+    // "Refresh": fresh clients for both people read the same balances, and they moved by exactly the expected amounts.
+    const [after1, after2] = await Promise.all([balances(one), balances(two)]);
+    expect([...after1]).toEqual([...after2]);
+    expect(after1.get(A.studentId)).toBe((before.get(A.studentId) ?? 0) - 15000 - 25000 + 10000);
+    expect(after1.get(second)).toBe((before.get(second) ?? 0) + 10000);
+    const [f1, f2] = await Promise.all(
+      [one, two].map((db) =>
+        money.financeSummaries(db, { centerId: A.centerId, windows: [{ from: today, to: today }] }),
+      ),
+    );
+    expect(f1).toEqual(f2);
+    const lines = await money.listLines(two, {
+      centerId: A.centerId,
+      studentId: A.studentId,
+      page: 0,
+      pageSize: 5,
+    });
+    expect(lines.rows.filter((r) => r.id === p1.id || r.id === p2.id)).toHaveLength(2);
+    expect(lines.rows.find((r) => r.id === p1.id)?.created_by_name).toBe(label("owner", "A"));
+    expect(lines.rows.find((r) => r.id === p2.id)?.created_by_name).toBe(label("accountant", "A"));
+  }, 120_000);
 
   it("an anonymous client reads no tenant data", async () => {
     const anon = newClient();
