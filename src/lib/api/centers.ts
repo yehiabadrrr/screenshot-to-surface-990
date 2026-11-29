@@ -4,7 +4,17 @@ import type { BranchRow, CenterRow, MembershipRole } from "@/lib/supabase/types"
 import { createCenterInput } from "@/lib/students/schema";
 
 export type MyCenter = {
-  center: Pick<CenterRow, "id" | "name" | "is_demo">;
+  center: Pick<
+    CenterRow,
+    | "id"
+    | "name"
+    | "is_demo"
+    | "logo_data"
+    | "default_lang"
+    | "preset_billing"
+    | "preset_pay"
+    | "setup_done_at"
+  >;
   role: MembershipRole;
   /** Set when this sign-in is a shared front-desk device of the center. */
   device?: { label: string } | undefined;
@@ -19,12 +29,20 @@ export const getMyCenters = createServerFn({ method: "POST" })
     const { data: memberships, error } = await supabase
       .from("memberships")
       .select("center_id, role, is_device, device_label")
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      // A deactivated membership grants nothing (migration 20261130090000); the person sees it as gone.
+      .is("deactivated_at", null);
     if (error) throw new Error("Could not load your centers.");
     if (!memberships?.length) return [];
     const ids = memberships.map((m) => m.center_id);
     const [{ data: centers, error: cErr }, { data: branches, error: bErr }] = await Promise.all([
-      supabase.from("centers").select("id, name, is_demo").in("id", ids).order("created_at"),
+      supabase
+        .from("centers")
+        .select(
+          "id, name, is_demo, logo_data, default_lang, preset_billing, preset_pay, setup_done_at",
+        )
+        .in("id", ids)
+        .order("created_at"),
       supabase
         .from("branches")
         .select("id, name, center_id")

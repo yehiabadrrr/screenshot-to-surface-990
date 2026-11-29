@@ -10,6 +10,7 @@ import {
   BarChart3,
   MessageSquare,
   Settings,
+  UserCog,
   ChevronsUpDown,
   PanelLeftClose,
   PanelLeftOpen,
@@ -75,6 +76,7 @@ const nav = [
   { to: "/teachers", label: "Teachers", icon: GraduationCap, group: "Back office" },
   { to: "/reports", label: "Reports", icon: BarChart3, group: "Back office" },
   { to: "/communications", label: "Communications", icon: MessageSquare, group: "Back office" },
+  { to: "/members", label: "Members", icon: UserCog, group: "System" },
   { to: "/settings", label: "Settings", icon: Settings, group: "System" },
 ] as const;
 const groups = ["Daily operations", "Back office", "System"] as const;
@@ -127,6 +129,7 @@ const pageMeta: { match: (p: string) => boolean; title: string; subtitle: string
     title: "Communications",
     subtitle: "Guardian and student messaging",
   },
+  { match: (p) => p === "/members", title: "Members", subtitle: "Staff, roles and devices" },
   {
     match: (p) => p === "/settings",
     title: "Settings",

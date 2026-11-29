@@ -8,8 +8,12 @@ import {
   KeyRound,
   MessageCircle,
   MonitorSmartphone,
-  Trash2,
+  MoreHorizontal,
+  RotateCcw,
+  Unplug,
+  UserCog,
   UserPlus,
+  UserX,
   X,
 } from "lucide-react";
 import { Avatar, Pill } from "./ui";
@@ -34,13 +38,27 @@ import {
   listInvitations,
   listStaff,
   rejectInvitation,
-  removeMember,
   revokeInvitation,
   setMyPin,
 } from "@/lib/api/staff";
 import { errorMessage } from "@/lib/students/queries";
 import { normalizeCode, normalizeEgyptianMobile, waLink } from "@/lib/phone";
-import type { InvitationListRow, StaffRole } from "@/lib/supabase/types";
+import type { InvitationListRow, StaffListRow, StaffRole } from "@/lib/supabase/types";
+import { useMemberActions } from "@/lib/setup/queries";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const inviteUrl = (token: string) => `${window.location.origin}/invite/${token}`;
 
@@ -65,7 +83,7 @@ export function StaffSection({
 }: {
   section: (title: string, hint: string, body: ReactNode) => ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { center, user } = useCenter();
   const qc = useQueryClient();
   const staff = useQuery({
@@ -91,8 +109,17 @@ export function StaffSection({
   const open = (invitations.data ?? []).filter(
     (i) => !i.accepted_at && !i.revoked_at && !i.rejected_at && new Date(i.expires_at) > new Date(),
   );
-  const people = (staff.data ?? []).filter((s) => !s.is_device);
-  const devices = (staff.data ?? []).filter((s) => s.is_device);
+  const people = (staff.data ?? []).filter((s) => !s.is_device && !s.deactivated_at);
+  const former = (staff.data ?? []).filter((s) => !s.is_device && s.deactivated_at);
+  // A deactivated device is unpaired: it is gone from the list (its history stays in the ledger).
+  const devices = (staff.data ?? []).filter((s) => s.is_device && !s.deactivated_at);
+  const members = useMemberActions();
+  const [roleFor, setRoleFor] = useState<StaffListRow | null>(null);
+  const memberAct = (p: Promise<unknown>, done: string, name = "") =>
+    p.then(
+      () => toast.success(t(done, { name })),
+      (err) => toast.error(t(errorMessage(err, "Something went wrong. Try again."))),
+    );
 
   return (
     <>
@@ -167,20 +194,38 @@ export function StaffSection({
                     {t("PIN")}
                   </Pill>
                 )}
-                {p.user_id !== user.id && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-8 text-muted-foreground"
-                    aria-label={t("Remove {name}", { name: p.name })}
-                    onClick={() =>
-                      act.mutate(() =>
-                        removeMember({ data: { centerId: center.id, userId: p.user_id } }),
-                      )
-                    }
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+                {p.user_id !== user.id && p.role !== "owner" && (
+                  <DropdownMenu dir={lang === "ar" ? "rtl" : "ltr"}>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-9 text-muted-foreground"
+                        aria-label={`${t("Actions")} · ${p.name}`}
+                      >
+                        <MoreHorizontal className="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => setRoleFor(p)}>
+                        <UserCog />
+                        {t("Change role")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        className="text-destructive focus:text-destructive"
+                        onSelect={() =>
+                          void memberAct(
+                            members.deactivate.mutateAsync(p.user_id),
+                            "{name} can no longer sign in to this center",
+                            p.name,
+                          )
+                        }
+                      >
+                        <UserX />
+                        {t("Deactivate")}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 )}
               </li>
             ))}
@@ -188,6 +233,41 @@ export function StaffSection({
               <li className="px-3 py-2.5 text-sm text-muted-foreground">{t("Loading…")}</li>
             )}
           </ul>
+
+          {former.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-sm font-medium">{t("Deactivated")}</h3>
+              <p className="text-xs text-muted-foreground">
+                {t("They can't sign in. Everything they recorded stays in the ledger.")}
+              </p>
+              <ul className="divide-y rounded-lg border">
+                {former.map((p) => (
+                  <li key={p.user_id} className="flex items-center gap-3 px-3 py-2.5">
+                    <Avatar name={p.name} size="sm" />
+                    <div className="min-w-0 flex-1 opacity-70">
+                      <bdi className="block truncate text-sm font-medium">{p.name}</bdi>
+                      <div className="text-xs text-muted-foreground">{t(roleLabel[p.role])}</div>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={members.reactivate.isPending}
+                      onClick={() =>
+                        void memberAct(
+                          members.reactivate.mutateAsync(p.user_id),
+                          "{name} is active again",
+                          p.name,
+                        )
+                      }
+                    >
+                      <RotateCcw />
+                      {t("Reactivate")}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <InviteForm onCreated={refresh} />
 
@@ -215,9 +295,12 @@ export function StaffSection({
         <DevicesBlock
           devices={devices.map((d) => ({ id: d.user_id, label: d.device_label ?? "" }))}
           onRemove={(id) =>
-            act.mutate(() => removeMember({ data: { centerId: center.id, userId: id } }))
+            void memberAct(members.deactivate.mutateAsync(id), "The device is unpaired")
           }
         />,
+      )}
+      {roleFor && (
+        <RoleDialog key={roleFor.user_id} member={roleFor} onClose={() => setRoleFor(null)} />
       )}
     </>
   );
@@ -477,8 +560,8 @@ function DevicesBlock({
                 className="text-muted-foreground"
                 onClick={() => onRemove(d.id)}
               >
-                <Trash2 className="size-4" />
-                {t("Remove")}
+                <Unplug className="size-4" />
+                {t("Unpair")}
               </Button>
             </li>
           ))}
@@ -627,5 +710,117 @@ export function AssistantInviteSection({
     t("My assistant"),
     t("Invite your assistant by WhatsApp. The owner approves them before they get access."),
     <InviteForm onCreated={() => undefined} assistantFor={own.id} />,
+  );
+}
+
+/** Owner: moves a person between accountant, front desk, teacher and assistant (set_member_role). */
+function RoleDialog({ member, onClose }: { member: StaffListRow; onClose: () => void }) {
+  const { t, lang } = useI18n();
+  const { catalogData, teachers } = useLedger();
+  const members = useMemberActions();
+  const [role, setRole] = useState<StaffRole>(member.role === "owner" ? "accountant" : member.role);
+  const [teacherId, setTeacherId] = useState(member.teacher_ids[0] ?? "");
+  const [error, setError] = useState("");
+  const dir = lang === "ar" ? "rtl" : "ltr";
+  // A teacher account links to a teacher record that has no account yet (or already is theirs).
+  const rows = catalogData?.rows.teachers ?? [];
+  const choices =
+    role === "teacher"
+      ? rows.filter((r) => r.active && (!r.user_id || r.user_id === member.user_id))
+      : rows.length
+        ? rows.filter((r) => r.active)
+        : teachers.map((x) => ({ id: x.id, name: x.name }));
+  const needsTeacher = role === "teacher" || role === "assistant";
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (needsTeacher && !choices.some((c) => c.id === teacherId))
+      return setError(t("Choose the teacher."));
+    try {
+      await members.setRole.mutateAsync({
+        userId: member.user_id,
+        role,
+        teacherId: needsTeacher ? teacherId : null,
+      });
+      toast.success(t("Role changed"), { description: member.name });
+      onClose();
+    } catch (err) {
+      setError(t(errorMessage(err, "Could not change the role.")));
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent dir={dir} className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {t("Change role")} · <bdi>{member.name}</bdi>
+          </DialogTitle>
+          <DialogDescription>
+            {t("Takes effect at once. What they recorded before keeps their name.")}
+          </DialogDescription>
+        </DialogHeader>
+        <form className="space-y-4" onSubmit={submit}>
+          <div className="space-y-1.5">
+            <Label htmlFor="role-new">{t("Role")}</Label>
+            <Select value={role} onValueChange={(v) => setRole(v as StaffRole)} dir={dir}>
+              <SelectTrigger id="role-new" aria-label={t("Role")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ROLES.map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {t(roleLabel[r])}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {needsTeacher && (
+            <div className="space-y-1.5">
+              <Label htmlFor="role-teacher">
+                {t(role === "teacher" ? "Teacher record" : "Assistant to")}
+              </Label>
+              <Select value={teacherId} onValueChange={setTeacherId} dir={dir}>
+                <SelectTrigger id="role-teacher" aria-label={t("Teacher")}>
+                  <SelectValue placeholder={t("Choose the teacher.")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {choices.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      <bdi>{c.name}</bdi>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {role === "teacher" && !choices.length && (
+                <p className="text-xs text-muted-foreground">
+                  {t("Add the teacher on the Teachers page first.")}
+                </p>
+              )}
+            </div>
+          )}
+          {(role === "teacher" || role === "assistant") && member.has_pin && (
+            <p className="text-xs text-muted-foreground">
+              {t(
+                "Teachers and assistants don't use the front-desk device, so their PIN is removed.",
+              )}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t("Cancel")}
+            </Button>
+            <Button type="submit" disabled={members.setRole.isPending}>
+              {members.setRole.isPending ? t("Saving…") : t("Change role")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -387,7 +387,7 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
           .eq("id", them().studentId)
           .select("id");
         expect(upd.data ?? []).toEqual([]);
-        const join = await client
+        const join = await (client as unknown as SupabaseClient)
           .from("memberships")
           .insert({ center_id: them().centerId, user_id: userId, role: "owner" });
         expect(join.error).not.toBeNull();

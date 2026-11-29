@@ -5,7 +5,7 @@ import {
   redirect,
   useRouterState,
 } from "@tanstack/react-router";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { AppShell } from "@/components/app/shell";
@@ -32,6 +32,7 @@ import { createLocalStudents, StudentSourceProvider } from "@/lib/students/sourc
 import { useCatalogActions, useCatalogRows } from "@/lib/catalog/queries";
 import { buildCatalog } from "@/lib/catalog/model";
 import { useI18n } from "@/lib/i18n";
+import { useInstallmentCatchUp } from "@/lib/setup/queries";
 
 /**
  * Protected console. Rendered only in the browser (ssr: false) so the guard can read the Supabase session
@@ -150,6 +151,18 @@ function SignedInConsole() {
   );
 }
 
+/** The center's default language (until the person picks one) and the daily term-fee catch-up. */
+function CenterEffects() {
+  const { center } = useCenter();
+  const { applyCenterLanguage } = useI18n();
+  useEffect(() => {
+    if (!center.is_demo) applyCenterLanguage(center.default_lang);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [center.id, center.default_lang]);
+  useInstallmentCatchUp();
+  return null;
+}
+
 /** Screens follow the role (src/lib/access.ts, mirroring RLS): anything else goes to the role's home. */
 function RoleGuard({ children }: { children: ReactNode }) {
   const { role } = useCenter();
@@ -205,6 +218,7 @@ function CenterWorkspace() {
       catalog={catalog}
       catalogActions={catalogActions}
     >
+      <CenterEffects />
       <AppShell>
         <RoleGuard>
           <Outlet />

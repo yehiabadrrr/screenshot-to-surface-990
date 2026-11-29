@@ -254,7 +254,9 @@ describe("engine and SQL agree on the demo ledger", () => {
           "select public.term_installment_piastres($1, $2, $3) as v",
           [price, n, k],
         );
-        expect(Number(r.rows[0]!.v), `${price}/${n}#${k}`).toBe(termInstallmentPiastres(price, n, k));
+        expect(Number(r.rows[0]!.v), `${price}/${n}#${k}`).toBe(
+          termInstallmentPiastres(price, n, k),
+        );
       }
     for (const start of ["2026-01-31", "2026-11-30", "2028-01-31", "2026-12-05"])
       for (const k of [1, 2, 3, 12]) {
