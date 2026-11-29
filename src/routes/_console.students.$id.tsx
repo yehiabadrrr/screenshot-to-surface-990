@@ -351,7 +351,7 @@ function Profile() {
               icon={Wallet}
               tone={owes ? "negative" : credit ? "positive" : "neutral"}
               label={t("Balance today")}
-              demo
+              demo={writes.local}
               value={<Money value={Math.abs(balance)} />}
               hint={t(owes ? "Owing" : credit ? "Credit" : "Settled")}
             />
@@ -359,7 +359,7 @@ function Profile() {
               icon={Banknote}
               tone="positive"
               label={t("Total paid")}
-              demo
+              demo={writes.local}
               value={<Money value={paid} />}
               hint={t("Completed payments")}
             />
@@ -367,7 +367,7 @@ function Profile() {
               icon={CalendarCheck}
               tone="lavender"
               label={t("Attendance")}
-              demo
+              demo={writes.local}
               value={presentPct === null ? "—" : <bdi>{formatPercent(presentPct, lang)}</bdi>}
               hint={
                 marked.length
