@@ -730,7 +730,12 @@ export function useSessions(q: {
     const sessions: Record<string, SessionView> = {};
     for (const [k, v] of Object.entries(s.L.sessions))
       if (v.date >= q.from && v.date <= q.to) {
-        if (q.studentCode && !(q.studentCode in v.marks)) continue;
+        if (
+          q.studentCode &&
+          !(q.studentCode in v.marks) &&
+          !(v.finalized && q.classCodes?.includes(v.classId))
+        )
+          continue;
         sessions[k] = v;
       }
     return { sessions, postings: q.withPostings ? s.L.entries.filter((e) => e.sessionId) : [] };
