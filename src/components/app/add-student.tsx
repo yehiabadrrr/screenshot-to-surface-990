@@ -135,7 +135,7 @@ export function AddStudent({
           publicDemo
             ? "Kept in this sample center until you refresh."
             : persistedCatalog
-              ? "Student and enrollments saved. Payments are still demo data."
+              ? "Student and enrollments saved."
               : "Student record saved. Billing rules and payments remain demo data.",
         ),
       });
@@ -381,7 +381,7 @@ export function AddStudent({
     publicDemo
       ? "This sample center keeps the student until you refresh. Classes, billing rules and payments are demo data."
       : persistedCatalog
-        ? "The student, their classes and billing rules are saved to your center. Payments and attendance are still demo data in this phase."
+        ? "The student, their classes and billing rules are saved to your center."
         : "The student is saved to your center. Classes, billing rules and payments are still demo data in this phase.",
   );
   const wrap = (children: ReactNode) => (

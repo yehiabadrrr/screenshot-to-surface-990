@@ -817,7 +817,7 @@ export function useMoneyWrites() {
   const { enqueue } = useSaveQueue();
   const L = s.L;
   const need = <T>(v: T | undefined, what: string): T => {
-    if (v === undefined) throw new Error(`${what} is not loaded yet. Try again in a moment.`);
+    if (v === undefined) throw new Error("Still loading. Try again in a moment.");
     return v;
   };
   return {
