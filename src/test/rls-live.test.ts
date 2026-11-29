@@ -98,6 +98,8 @@ type Center = {
   centerId: string;
   branchId: string;
   studentId: string;
+  /** A second student in the same class (the two-device test marks one student per device). */
+  secondStudentId: string;
   /** The teacher record linked to the teacher account, and its class (per session, the probe enrolled). */
   teacherId: string;
   classId: string;
@@ -236,6 +238,46 @@ async function center(tag: Tag): Promise<Center> {
     "enrollment",
   );
 
+  const secondStudentId = await ensureRow(
+    () =>
+      db
+        .from("students")
+        .select("id")
+        .eq("center_id", centerId)
+        .eq("name", `RLS Probe 2 ${tag}`)
+        .maybeSingle(),
+    () =>
+      db
+        .from("students")
+        .insert({
+          center_id: centerId,
+          branch_id: branchId,
+          name: `RLS Probe 2 ${tag}`,
+          phone: tag === "A" ? "01000000003" : "01100000003",
+          grade: "Adult",
+        })
+        .select("id")
+        .single(),
+    "second probe student",
+  );
+  await ensureRow(
+    () =>
+      db
+        .from("enrollments")
+        .select("id")
+        .eq("student_id", secondStudentId)
+        .eq("class_id", classId)
+        .eq("status", "active")
+        .maybeSingle(),
+    () =>
+      db
+        .from("enrollments")
+        .insert({ center_id: centerId, student_id: secondStudentId, class_id: classId })
+        .select("id")
+        .single(),
+    "second enrollment",
+  );
+
   const people = { owner } as Record<MembershipRole, Person>;
   for (const role of ROLES.filter((r): r is StaffRole => r !== "owner")) {
     const person = await signIn(PHONE[tag][role], label(role, tag));
@@ -268,7 +310,17 @@ async function center(tag: Tag): Promise<Center> {
     }
     people[role] = person;
   }
-  return { tag, centerId, branchId, studentId, teacherId, classId, otherClassId, people };
+  return {
+    tag,
+    centerId,
+    branchId,
+    studentId,
+    secondStudentId,
+    teacherId,
+    classId,
+    otherClassId,
+    people,
+  };
 }
 
 describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role", () => {
@@ -400,9 +452,9 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
       const { client } = A.people.teacher;
       const classes = must(await client.from("classes").select("id"), "teacher classes");
       expect(classes.map((c) => c.id)).toEqual([A.classId]);
-      expect((await client.from("students").select("id")).data?.map((s) => s.id)).toEqual([
-        A.studentId,
-      ]);
+      expect((await client.from("students").select("id")).data?.map((s) => s.id).sort()).toEqual(
+        [A.studentId, A.secondStudentId].sort(),
+      );
       const ins = await client.from("students").insert({
         center_id: A.centerId,
         branch_id: A.branchId,
@@ -648,46 +700,7 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
     const one = A.people.owner.client;
     const two = A.people.accountant.client;
     const today = (await one.rpc("cairo_today", {})).data as string;
-    // A second student in the class, so each device can mark someone different.
-    const second = await ensureRow(
-      () =>
-        one
-          .from("students")
-          .select("id")
-          .eq("center_id", A.centerId)
-          .eq("name", "RLS Probe 2 A")
-          .maybeSingle(),
-      () =>
-        one
-          .from("students")
-          .insert({
-            center_id: A.centerId,
-            branch_id: A.branchId,
-            name: "RLS Probe 2 A",
-            phone: "01000000003",
-            grade: "Adult",
-          })
-          .select("id")
-          .single(),
-      "second probe student",
-    );
-    await ensureRow(
-      () =>
-        one
-          .from("enrollments")
-          .select("id")
-          .eq("student_id", second)
-          .eq("class_id", A.classId)
-          .eq("status", "active")
-          .maybeSingle(),
-      () =>
-        one
-          .from("enrollments")
-          .insert({ center_id: A.centerId, student_id: second, class_id: A.classId })
-          .select("id")
-          .single(),
-      "second enrollment",
-    );
+    const second = A.secondStudentId;
     // sessions and attendance are not in the hand-written Database type.
     const raw = (c: Client) => c as unknown as SupabaseClient;
     const students = [A.studentId, second];
