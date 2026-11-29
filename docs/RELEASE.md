@@ -209,7 +209,14 @@ present to absent with a reason reversed INV-14 as TX-31, and the audit line now
 Finance: billed 700 (800 − the reversed 100), collections reconcile, the list pages in the database (1–20 of 23).
 Unsaved path (the payment call made to fail in the tab): the balance moved at once, the row and the header said
 "not saved yet", Retry saved it once as TX-32 and nothing stayed queued; a lost connection now reads "Could not save.
-Check the connection." Not walked on this project: 375 px (checked on `/demo`).
+Check the connection."
+Two browsers, 29 November: Chrome as RLS Owner A and the built-in browser as RLS Accountant A (375 px, Arabic) on
+the same draft session of RLS Other class A. Each marked a different student; each saw the other's mark without a
+reload, neither overwrote the other; the accountant approved and both showed "finalized by RLS Accountant A" with
+INV-53 and INV-54. Found and fixed: each browser's first write failed with "session expired" while reads (retried
+by React Query) worked, so the save queue now retries transient failures itself (`10da68e`); the Finalize button's
+label was invisible because `cn` dropped `text-primary-foreground` next to `text-section-title` (`fcb3969`, also on
+main). Overview, Students and Finance at 375 px in Arabic: right to left, no sideways scroll, no "demo" text.
 
 ### Step 3 (sign-in and roles), released 28 November 2026
 
