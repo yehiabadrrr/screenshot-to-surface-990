@@ -171,6 +171,45 @@ async function run(centerId: string, job: Job) {
   }
 }
 
+/**
+ * Failures worth trying again on their own: a lost connection, a sign-in check that failed on the server ("session
+ * has expired", e.g. a token refreshed mid-request) and generic database errors. Refusals (no permission, already
+ * approved, invalid amount, a key reused for other details) fail at once.
+ */
+export function isTransient(e: unknown) {
+  if (e instanceof TypeError) return true;
+  const m = e instanceof Error ? e.message : "";
+  return /fetch|network|timeout|session has expired|not signed in|^Could not /i.test(m);
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Sends a job, trying a transient failure up to three more times (after 0.5, 1 and 2 s), refreshing the session
+ * first when the server said it had expired. Safe because every write carries its idempotency key.
+ */
+async function runWithRetries(centerId: string, job: Job, attempts = 4) {
+  for (let i = 0; ; i++) {
+    try {
+      return await run(centerId, job);
+    } catch (e) {
+      if (i >= attempts - 1 || !isTransient(e)) throw e;
+      if (e instanceof Error && /session has expired|not signed in/i.test(e.message))
+        await refreshSession();
+      await wait(500 * 2 ** i);
+    }
+  }
+}
+
+async function refreshSession() {
+  try {
+    const { getBrowserSupabase } = await import("@/lib/supabase/client");
+    await getBrowserSupabase().auth.refreshSession();
+  } catch {
+    /* not signed in or no browser client: the retry reports the error */
+  }
+}
+
 /** Later marks for the same students replace earlier unsaved ones, so a retry never undoes a newer tap. */
 function supersede(jobs: Job[], next: JobInput, inflight: string | null): Job[] {
   if (next.kind !== "marks") return jobs;
@@ -222,7 +261,7 @@ export function SaveQueueProvider({
         if (!job) break;
         inflight.current = job.key;
         try {
-          await run(centerId, job);
+          await runWithRetries(centerId, job);
           commit(ref.current.filter((j) => j.key !== job.key));
           await qc.invalidateQueries({ queryKey: ["money", centerId] });
         } catch (e) {

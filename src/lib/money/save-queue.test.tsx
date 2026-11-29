@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => localStorage.clear());
 
-describe("save queue", () => {
+describe("save queue", { timeout: 15_000 }, () => {
   it("shows a write at once and drops it once saved", async () => {
     let finish: (v: unknown) => void = () => {};
     api.recordPayment.mockReturnValue(new Promise((r) => (finish = r)));
@@ -59,10 +59,10 @@ describe("save queue", () => {
   });
 
   it("keeps a failed write as not saved yet, and retries it with the same key", async () => {
-    api.recordPayment.mockRejectedValueOnce(new Error("Could not save the payment."));
+    api.recordPayment.mockRejectedValue(new Error("Could not save the payment."));
     const { result } = renderHook(() => useSaveQueue(), { wrapper: wrap });
     act(() => void result.current.enqueue(payment));
-    await waitFor(() => expect(result.current.jobs[0]?.state).toBe("failed"));
+    await waitFor(() => expect(result.current.jobs[0]?.state).toBe("failed"), { timeout: 6000 });
     expect(result.current.jobs[0]!.error).toBe("Could not save the payment.");
     // Kept in this browser, so a reload does not lose it.
     expect(JSON.parse(localStorage.getItem(`markazly-unsaved:${CENTER}:u1`)!)).toHaveLength(1);
@@ -76,11 +76,31 @@ describe("save queue", () => {
   });
 
   it("a lost connection reads as a connection problem, not a browser error", async () => {
-    api.recordPayment.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    api.recordPayment.mockRejectedValue(new TypeError("Failed to fetch"));
     const { result } = renderHook(() => useSaveQueue(), { wrapper: wrap });
     act(() => void result.current.enqueue(payment));
-    await waitFor(() => expect(result.current.jobs[0]?.state).toBe("failed"));
+    await waitFor(() => expect(result.current.jobs[0]?.state).toBe("failed"), { timeout: 6000 });
     expect(result.current.jobs[0]!.error).toBe("Could not save. Check the connection.");
+  });
+
+  it("tries a failed sign-in check again by itself, with the same key", async () => {
+    api.recordPayment
+      .mockRejectedValueOnce(new Error("Your session has expired. Sign in again."))
+      .mockResolvedValue({ id: "x", entry_code: "TX-1" });
+    const { result } = renderHook(() => useSaveQueue(), { wrapper: wrap });
+    act(() => void result.current.enqueue(payment));
+    await waitFor(() => expect(result.current.jobs).toHaveLength(0), { timeout: 3000 });
+    const keys = api.recordPayment.mock.calls.map((c) => c[0].data.key);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("does not retry a refusal", async () => {
+    api.recordPayment.mockRejectedValue(new Error("You don't have permission to do that."));
+    const { result } = renderHook(() => useSaveQueue(), { wrapper: wrap });
+    act(() => void result.current.enqueue(payment));
+    await waitFor(() => expect(result.current.jobs[0]?.state).toBe("failed"), { timeout: 6000 });
+    expect(api.recordPayment).toHaveBeenCalledTimes(1);
   });
 
   it("enqueuing the same form submission twice records one write", async () => {
@@ -116,7 +136,9 @@ describe("save queue", () => {
   });
 
   it("a newer mark for the same student replaces an unsaved older one", async () => {
-    api.markAttendance.mockRejectedValueOnce(new Error("offline")).mockResolvedValue("session");
+    api.markAttendance
+      .mockRejectedValueOnce(new Error("You don't have permission to do that."))
+      .mockResolvedValue("session");
     const marks = (m: Record<string, "Present" | "Absent">): JobInput => ({
       kind: "marks",
       classCode: "C-1",
@@ -130,7 +152,7 @@ describe("save queue", () => {
     });
     const { result } = renderHook(() => useSaveQueue(), { wrapper: wrap });
     act(() => void result.current.enqueue(marks({ "S-1": "Present", "S-2": "Present" })));
-    await waitFor(() => expect(result.current.jobs[0]?.state).toBe("failed"));
+    await waitFor(() => expect(result.current.jobs[0]?.state).toBe("failed"), { timeout: 6000 });
     act(() => void result.current.enqueue(marks({ "S-1": "Absent" })));
     await waitFor(() =>
       expect(result.current.jobs.filter((j) => j.state === "saving")).toHaveLength(0),
