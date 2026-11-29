@@ -195,6 +195,13 @@ The first release that writes real money to production. In addition to sections 
   record a payment, see "not saved yet", turn it back on and Retry (one entry, not two).
 - After publishing: the header shows no "demo data" strip for real centers; `/demo` still opens without sign-in.
 
+Test project, 29 November 2026 (Claude Code, at the owner's request): `20261129100000` applied with `db push`,
+history 14/14 in sync; the five new write and read functions, `ledger_lines` and `student_list` present; realtime
+publication holds `attendance` and `sessions`; Demo Center 5,332 entries, 292 student balances totalling
+6,497,000 piastres (the engine's figure); ledger UPDATE/DELETE refused. `npm run test:rls-live` 14/14 on three runs
+(the first rerun found the two-device test changed the teacher fixture; fixed in the suite). Not yet done: the
+browser walkthrough of a signed-in real center.
+
 ### Step 3 (sign-in and roles), released 28 November 2026
 
 Production was at `20261128130000`. Applied, in order:
