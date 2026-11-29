@@ -75,6 +75,14 @@ describe("save queue", () => {
     expect(localStorage.getItem(`markazly-unsaved:${CENTER}:u1`)).toBeNull();
   });
 
+  it("a lost connection reads as a connection problem, not a browser error", async () => {
+    api.recordPayment.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { result } = renderHook(() => useSaveQueue(), { wrapper: wrap });
+    act(() => void result.current.enqueue(payment));
+    await waitFor(() => expect(result.current.jobs[0]?.state).toBe("failed"));
+    expect(result.current.jobs[0]!.error).toBe("Could not save. Check the connection.");
+  });
+
   it("enqueuing the same form submission twice records one write", async () => {
     api.recordPayment.mockResolvedValue({ id: "x", entry_code: "TX-1" });
     const { result } = renderHook(() => useSaveQueue(), { wrapper: wrap });

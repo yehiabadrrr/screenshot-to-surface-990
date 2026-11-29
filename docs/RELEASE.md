@@ -204,8 +204,12 @@ Browser walkthrough (Chrome, signed in as RLS Owner A, Arabic): found that every
 browser without the auth middleware, so real centers could load and save no money ("reading 'rpc'"); fixed in
 `e5c934d`. After the fix: Overview shows the center's figures from the database and reconciles; a payment recorded
 from a student profile saved as TX-30 and the balance moved from 400 to 250 EGP; the profile's tiles no longer say
-"demo". Not yet walked: Attendance (mark, finalize, change after finalizing), Finance, the "not saved yet" / Retry
-path with the network off, and 375 px.
+"demo". Attendance: the finalized session shows who approved it and the posted charges; changing a student from
+present to absent with a reason reversed INV-14 as TX-31, and the audit line now names it (fixed in `aa34cfb`).
+Finance: billed 700 (800 − the reversed 100), collections reconcile, the list pages in the database (1–20 of 23).
+Unsaved path (the payment call made to fail in the tab): the balance moved at once, the row and the header said
+"not saved yet", Retry saved it once as TX-32 and nothing stayed queued; a lost connection now reads "Could not save.
+Check the connection." Not walked on this project: 375 px (checked on `/demo`).
 
 ### Step 3 (sign-in and roles), released 28 November 2026
 

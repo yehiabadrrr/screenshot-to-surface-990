@@ -226,8 +226,13 @@ export function SaveQueueProvider({
           commit(ref.current.filter((j) => j.key !== job.key));
           await qc.invalidateQueries({ queryKey: ["money", centerId] });
         } catch (e) {
+          // Network failures ("Failed to fetch") read as a connection problem; database refusals keep their message.
+          const offline =
+            e instanceof TypeError || (e instanceof Error && /fetch|network/i.test(e.message));
           const error =
-            e instanceof Error && e.message ? e.message : "Could not save. Check the connection.";
+            !offline && e instanceof Error && e.message
+              ? e.message
+              : "Could not save. Check the connection.";
           commit(
             ref.current.map((j) => (j.key === job.key ? { ...j, state: "failed", error } : j)),
           );
