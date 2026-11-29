@@ -153,7 +153,7 @@ export const arUi: Record<string, string> = {
   "Revenue analytics": "تحليلات الإيرادات",
   "Billed revenue against gross collections, by month":
     "الإيرادات المفوترة مقابل إجمالي التحصيل، حسب الشهر",
-  "Completed payments only": "المدفوعات المكتملة فقط",
+  "Payments minus reversals": "المدفوعات ناقص الملغى",
   "After refunds of": "بعد استرداد",
   "Not counted": "غير محتسب",
   "Pending {p} · reversed {r}": "معلق {p} · ملغى {r}",

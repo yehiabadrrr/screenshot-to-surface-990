@@ -239,7 +239,7 @@ function FinancePage() {
           tone="positive"
           label={t("Gross collections")}
           value={<Money value={c.grossCollections} />}
-          hint={t("Completed payments only")}
+          hint={t("Payments minus reversals")}
           meter={
             c.netBilled > 0
               ? {

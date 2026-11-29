@@ -276,7 +276,7 @@ function Overview() {
                   <bdi className="num">{formatPercent(Math.round(collectedShare), lang)}</bdi>
                 </>
               ) : (
-                t("Completed payments only")
+                t("Payments minus reversals")
               )
             }
           />
@@ -477,7 +477,7 @@ function RevenuePanel({ className }: { className?: string }) {
         <MiniStat
           label={t("Gross collections")}
           value={<Money value={c.grossCollections} />}
-          hint={t("Completed payments only")}
+          hint={t("Payments minus reversals")}
         />
         <MiniStat
           label={t("Net collections")}
