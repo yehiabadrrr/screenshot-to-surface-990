@@ -11,12 +11,14 @@ import type { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  addMonths,
   billedStudents,
   comparisonFilter,
   computeMetrics,
   METHODS,
   packageRemaining,
   sessionOutcome,
+  termInstallmentPiastres,
   type BillingRule,
   type Filter,
   type Mark,
@@ -203,6 +205,7 @@ describe("engine and SQL agree on the demo ledger", () => {
       { kind: "per_session", rate: 12500, chargeNoShow: true },
       { kind: "package", sessions: 8, price: 100001, countNoShow: false },
       { kind: "package", sessions: 8, price: 100001, countNoShow: true },
+      { kind: "term", price: 300001, installments: 4 },
     ];
     const marks: Mark[] = ["Present", "Absent", "Excused", undefined];
     for (const rule of rules)
@@ -236,6 +239,33 @@ describe("engine and SQL agree on the demo ledger", () => {
           expect(Number(r.amount_piastres), label).toBe(ts.kind === "charge" ? ts.amount : 0);
           expect(r.overage, label).toBe(ts.code === "package_exhausted");
         }
+  });
+
+  it("term-fee installments and their due dates", async () => {
+    for (const [price, n] of [
+      [300000, 3],
+      [100001, 4],
+      [99999, 12],
+      [7, 3],
+      [1, 1],
+    ] as const)
+      for (let k = 1; k <= n; k++) {
+        const r = await db.query<{ v: string }>(
+          "select public.term_installment_piastres($1, $2, $3) as v",
+          [price, n, k],
+        );
+        expect(Number(r.rows[0]!.v), `${price}/${n}#${k}`).toBe(
+          termInstallmentPiastres(price, n, k),
+        );
+      }
+    for (const start of ["2026-01-31", "2026-11-30", "2028-01-31", "2026-12-05"])
+      for (const k of [1, 2, 3, 12]) {
+        const r = await db.query<{ d: string }>(
+          "select to_char(($1::date + make_interval(months => $2 - 1))::date, 'YYYY-MM-DD') as d",
+          [start, k],
+        );
+        expect(r.rows[0]!.d, `${start}+${k - 1}`).toBe(addMonths(start, k - 1));
+      }
   });
 
   it("covers every payment method the app offers", () => {

@@ -1,16 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import {
-  GraduationCap,
-  Phone,
-  MapPin,
-  BookOpen,
-  Users,
-  Info,
-  Construction,
-  Pencil,
-  Plus,
-} from "lucide-react";
+import { GraduationCap, Phone, MapPin, BookOpen, Users, Info, Pencil, Plus } from "lucide-react";
 import { TeacherDialog } from "@/components/app/teacher-dialog";
 import { useCenter } from "@/lib/center-context";
 import {
@@ -30,6 +20,7 @@ import { formatMoney } from "@/lib/format";
 import { pageHead } from "@/lib/head";
 import type { CompensationModel } from "@/lib/money-engine";
 import { cn } from "@/lib/utils";
+import { splitSubjects } from "@/lib/catalog/model";
 
 export const Route = createFileRoute("/_console/teachers")({
   head: pageHead(
@@ -54,6 +45,10 @@ function modelText(
       return t("{amount} per attending student", { amount: formatMoney(m.amount, lang) });
     case "percentage":
       return t("{pct}% of collected tuition", { pct: fmtNum(m.percent, lang) });
+    case "room_rent":
+      return t("Keeps collections, pays {amount} rent per session", {
+        amount: formatMoney(m.amount, lang),
+      });
   }
 }
 const modelLabel: Record<CompensationModel["type"], string> = {
@@ -61,22 +56,29 @@ const modelLabel: Record<CompensationModel["type"], string> = {
   per_session: "Per session",
   per_student: "Per student",
   percentage: "Revenue share",
+  room_rent: "Room rent",
 };
 
 function Page() {
   const { t, lang } = useI18n();
   const { teachers, classes, students, branch, persistedCatalog, catalogData } = useLedger();
-  const { canManageCatalog } = useCenter();
+  const { canManageCatalog, branches } = useCenter();
   const [dialog, setDialog] = useState<{ id?: string } | null>(null);
   const canEdit = persistedCatalog && canManageCatalog;
-  const scoped = teachers.filter((x) => branch === "all" || x.branch === branch);
+  const scoped = teachers.filter((x) => branch === "all" || x.branch === branch || !x.branch);
+  // Teachers who left stay listed (dimmed) so they can be brought back; their history stays in the ledger.
+  const branchName = new Map(branches.map((b) => [b.id, b.name]));
+  const former = (catalogData?.rows.teachers ?? []).filter(
+    (r) =>
+      !r.active && (branch === "all" || !r.branch_id || branchName.get(r.branch_id) === branch),
+  );
   const activeByClass = useMemo(() => {
     const m = new Map<string, number>();
     for (const s of students)
       if (s.status === "Active") for (const cid of s.classIds) m.set(cid, (m.get(cid) ?? 0) + 1);
     return m;
   }, [students]);
-  const subjects = new Set(scoped.map((x) => x.subject)).size;
+  const subjects = new Set(scoped.flatMap((x) => splitSubjects(x.subject))).size;
   const models = scoped.reduce<Record<string, number>>((acc, x) => {
     acc[x.model.type] = (acc[x.model.type] ?? 0) + 1;
     return acc;
@@ -101,12 +103,12 @@ function Page() {
 
       {!persistedCatalog && (
         <div className="mb-5 flex items-start gap-3 rounded-xl border bg-muted/60 px-4 py-3 text-sm">
-          <Construction className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div>
-            <div className="font-medium">{t("Teacher management is next in line")}</div>
+            <div className="font-medium">{t("Sample teachers")}</div>
             <p className="mt-0.5 text-ui text-muted-foreground">
               {t(
-                "This roster is read-only and comes from the class catalog. Adding teachers, payout settlement and payslips are not built yet. Accrued payables appear on Finance.",
+                "In your own center you add teachers here, with their phone, subjects, branch and pay rule. Accrued payables appear on Finance.",
               )}
             </p>
           </div>
@@ -146,7 +148,21 @@ function Page() {
 
       {scoped.length === 0 ? (
         <div className="surface">
-          <EmptyState icon={GraduationCap} title={t("No teachers in this branch")} />
+          <EmptyState
+            icon={GraduationCap}
+            title={t(teachers.length ? "No teachers in this branch" : "No teachers yet")}
+            {...(canEdit && !teachers.length
+              ? {
+                  hint: t("Add your first teacher with their pay rule."),
+                  action: (
+                    <Button onClick={() => setDialog({})}>
+                      <Plus />
+                      {t("Add teacher")}
+                    </Button>
+                  ),
+                }
+              : {})}
+          />
         </div>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
@@ -162,13 +178,18 @@ function Page() {
                     <div className="min-w-0 flex-1">
                       <bdi className="block truncate text-base font-medium">{x.name}</bdi>
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1.5 text-meta font-medium text-muted-foreground">
-                          <span className={cn("size-1.5 rounded-full", tintDot[tint])} />
-                          {t(x.subject)}
-                        </span>
+                        {splitSubjects(x.subject).map((subject) => (
+                          <span
+                            key={subject}
+                            className="inline-flex items-center gap-1.5 text-meta font-medium text-muted-foreground"
+                          >
+                            <span className={cn("size-1.5 rounded-full", tintDot[tint])} />
+                            <bdi>{t(subject)}</bdi>
+                          </span>
+                        ))}
                         <span className="inline-flex items-center gap-1 text-meta text-muted-foreground">
                           <MapPin className="size-3" />
-                          {t(x.branch)}
+                          {x.branch ? t(x.branch) : t("All branches")}
                         </span>
                       </div>
                     </div>
@@ -183,15 +204,17 @@ function Page() {
                         <Pencil />
                       </Button>
                     )}
-                    <Button variant="ghost" size="icon" className="size-8 shrink-0" asChild>
-                      <a
-                        href={`tel:${x.phone}`}
-                        aria-label={`${t("Call")} · ${x.name}`}
-                        title={t("Call")}
-                      >
-                        <Phone className="size-4" />
-                      </a>
-                    </Button>
+                    {x.phone && (
+                      <Button variant="ghost" size="icon" className="size-8 shrink-0" asChild>
+                        <a
+                          href={`tel:${x.phone}`}
+                          aria-label={`${t("Call")} · ${x.name}`}
+                          title={t("Call")}
+                        >
+                          <Phone className="size-4" />
+                        </a>
+                      </Button>
+                    )}
                   </div>
 
                   <div className="mt-4 rounded-lg border border-dashed px-3 py-2.5">
@@ -241,6 +264,27 @@ function Page() {
             );
           })}
         </div>
+      )}
+      {former.length > 0 && (
+        <section className="mt-6">
+          <h2 className="mb-2 text-sm font-medium text-muted-foreground">
+            {t("Not teaching anymore")}
+          </h2>
+          <ul className="surface divide-y">
+            {former.map((r) => (
+              <li key={r.id} className="flex items-center gap-3 px-4 py-2.5 opacity-80">
+                <Avatar name={r.name} seed={r.id} size="sm" />
+                <bdi className="min-w-0 flex-1 truncate text-sm">{r.name}</bdi>
+                {canEdit && (
+                  <Button variant="ghost" size="sm" onClick={() => setDialog({ id: r.id })}>
+                    <Pencil />
+                    {t("Edit")}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {dialog && (
         <TeacherDialog

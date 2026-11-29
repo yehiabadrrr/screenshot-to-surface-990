@@ -64,6 +64,7 @@ import { pageHead, downloadCsv } from "@/lib/head";
 import { balanceLabel, selectStudents, type StudentRow } from "@/lib/student-display";
 import { cn } from "@/lib/utils";
 
+import { FirstDayChecklist } from "@/components/app/first-day-checklist";
 export const Route = createFileRoute("/_console/students/")({
   head: pageHead(
     "Students",
@@ -307,6 +308,7 @@ function StudentsPage() {
 
   return (
     <div className="mx-auto max-w-[90rem]">
+      <FirstDayChecklist home="/students" />
       <PageHeader
         subtitle={t("{a} active · {n} total", {
           a: fmtNum(all.filter((s) => s.status === "Active").length, lang),
