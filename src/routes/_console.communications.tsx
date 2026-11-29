@@ -94,10 +94,10 @@ function Page() {
           ) : (
             <EmptyState icon={CheckCircle2} title={t("No outstanding balances")} compact />
           )}
-          {a.owing.length > owing.length && (
+          {a.owingCount > owing.length && (
             <p className="border-t px-5 py-2.5 text-xs text-muted-foreground">
               {t("{n} more students with a balance", {
-                n: fmtNum(a.owing.length - owing.length, lang),
+                n: fmtNum(a.owingCount - owing.length, lang),
               })}{" "}
               ·{" "}
               <Link to="/students" className="font-medium text-brand hover:underline">

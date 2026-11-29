@@ -378,12 +378,12 @@ function Notifications() {
         />
       ),
     });
-  if (a.owing.length > 0)
+  if (a.owingCount > 0)
     rows.push({
       key: "owing",
       icon: CircleAlert,
       tone: "bg-negative-soft text-destructive",
-      title: t("{n} students have an outstanding balance", { n: fmtNum(a.owing.length, lang) }),
+      title: t("{n} students have an outstanding balance", { n: fmtNum(a.owingCount, lang) }),
       detail: t("As of the end of the selected period"),
       link: <Link to="/students" className="absolute inset-0" aria-label={t("Open students")} />,
     });

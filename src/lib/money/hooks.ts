@@ -311,7 +311,10 @@ export function usePackageLeft(codes: string[]): Result<Map<string, number>> {
     enabled: !s.local && uuids.length > 0,
     queryFn: () =>
       api
-        .getPackageBalances({ data: { centerId: s.centerId, studentIds: uuids } })
+        // More students than one request takes: read the center's packages (rows exist only for packages).
+        .getPackageBalances({
+          data: { centerId: s.centerId, studentIds: uuids.length > 500 ? undefined : uuids },
+        })
         .then(
           (rows) =>
             new Map(
