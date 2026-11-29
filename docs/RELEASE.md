@@ -76,20 +76,23 @@ npx.cmd --yes supabase@2 db dump --linked -f backups\prod-schema-YYYYMMDD.sql
 npx.cmd --yes supabase@2 db dump --linked --data-only -f backups\prod-data-YYYYMMDD.sql
 ```
 
-Keep `backups\` out of git (it holds customer data) and somewhere safe. On a paid plan, also check that the
-dashboard shows a recent daily backup (Database → Backups).
+Keep `backups\` out of git (it holds customer data) and somewhere safe.
 
-`db dump` runs `pg_dump` in Docker. Without Docker (as on the owner's Windows machine), export every public table
-and the schema objects with read-only queries instead, one file each:
+**From step 4 on, production holds real money, and only a full backup will do.** The JSON export used for steps 2
+and 3 (read-only `select *` per table) is no longer accepted: it misses `auth.users`, sequences and the exact
+schema, and cannot be restored with one command. Use one of these, and stop if none is available:
 
-```powershell
-npx.cmd --yes supabase@2 db query --linked --output-format json "select * from public.students order by 1" > backups\prod-students-YYYYMMDD.json
-npx.cmd --yes supabase@2 db query --linked --output-format json "select schemaname, tablename, policyname, cmd, roles::text, qual, with_check from pg_policies where schemaname = 'public'" > backups\prod-policies-YYYYMMDD.json
-npx.cmd --yes supabase@2 db query --linked --output-format json "select p.proname, pg_get_functiondef(p.oid) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'" > backups\prod-functions-YYYYMMDD.json
-```
+1. **Docker installed**: the two `db dump` commands above (they run `pg_dump` in Docker). Also dump the auth
+   schema: `npx.cmd --yes supabase@2 db dump --linked --schema auth --data-only -f backups\prod-auth-YYYYMMDD.sql`.
+2. **Supabase's own backups** (Pro plan or higher): `npx.cmd --yes supabase@2 backups list --project-ref
+   woyazulvvgxilsawkved` must list a completed backup from the last 24 hours (or point-in-time recovery must be
+   on). An empty `backups` list, as on the free plan, does not count.
+3. **Native `pg_dump` 17** (PostgreSQL client tools, no Docker): the owner runs it against the session pooler
+   connection string from the dashboard (Connect → Session pooler) and types the database password at the prompt:
+   `pg_dump --format=custom --no-owner --file backups\prod-YYYYMMDD.dump "postgresql://postgres.woyazulvvgxilsawkved@<pooler-host>:5432/postgres"`.
 
-Repeat the first line for every table in `public` (list them from `information_schema.tables`) and for
-`supabase_migrations.schema_migrations`. This copy does not include `auth.users`.
+Check the backup before going on: the file is not empty, and `pg_restore --list` (option 3) or the dump's
+`CREATE TABLE public.ledger_entries` line (option 1) is there.
 
 ### 3.2 Check what will run
 
