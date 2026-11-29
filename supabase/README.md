@@ -69,6 +69,7 @@ schema).
 | `02_role_limits.test.sql` | Front desk, assistant, teacher, accountant and owner limits; approval and amendment; makeups |
 | `03_ledger_append_only.test.sql` | UPDATE, DELETE and TRUNCATE on `ledger_entries` fail for every role, the table owner included; reversal rules; retries |
 | `04_session_teacher_pay.test.sql` | Pay and access follow `sessions.teacher_id`: a substitute is paid for the session; changing a class's teacher does not move past sessions' pay |
+| `07_step5_setup.test.sql` | Center profile and presets (owner only), role changes and their teacher/assistant links, deactivate and reactivate (a deactivated member reads and writes nothing; no deletes), reactivation by invitation, extras and `charge_extra` retries, term installments posted once, room-rent payables, `center_progress`, daily limits counting only unused codes and invitations |
 | `05_invites_devices_pins.test.sql` | Invitation links (teacher record link, phone match, single use), teacher-invited assistants waiting for owner approval, device pairing (anonymous only, once), PINs (4 digits, front-desk roles only, 5 tries then a 15-minute lock), entries on a device name the PIN person, a locked device writes nothing |
 
 Each file builds its own fixture inside a transaction and rolls back.
@@ -144,11 +145,12 @@ Customer-created centers (`create_center`) are always `is_demo = false` and neve
 ## Database-side limits
 
 - `create_center`: at most 3 new centers per user per day and 10 owned (migration 20261127100000).
-- `invite_member`: at most 30 invitations per center per day. Memberships are created only by `create_center` and `accept_invitation`; clients cannot insert them.
+- `create_invitation`: at most 30 open (never accepted) invitations per center created in the last day (migration 20261130090000; accepted ones do not count). Memberships are created only by `create_center` and `accept_invitation`; clients cannot insert them.
 - A center always keeps at least one owner (trigger `memberships_keep_an_owner`).
 - Invitations are links (`create_invitation` → `accept_invitation`): single use, 7 days, revocable; a confirmed phone
   must match the invited number. Teachers invite only an assistant for themselves, which the owner approves.
-- Front-desk devices: `create_device_pairing` (owner, 20 a day, code valid 10 minutes, once) and `claim_device`
+- Members are deactivated (`deactivate_member`), never deleted: their history stays and they can be reactivated or invited again.
+- Front-desk devices: `create_device_pairing` (owner, at most 20 unclaimed codes created in the last day, code valid 10 minutes, once; the live suite claims its code at once and unpairs the device at the end, so it never counts) and `claim_device`
   (anonymous accounts only). A device is a `front_desk` membership with `is_device`; whoever switches in, it never
   has more than front-desk access. PINs: 4 digits, owners/accountants/front desk only, 5 wrong tries lock that PIN
   for 15 minutes, a device session lasts at most 12 hours. `acting_uid()` is the person recorded on every write.

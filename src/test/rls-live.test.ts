@@ -480,15 +480,13 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
       const teacher = A.people.teacher.client;
       const owner = A.people.owner.client;
       const candidate = await signIn(CANDIDATE, "RLS Candidate A");
-      // Start clean even if an earlier run stopped half-way: no open invitation, not a member.
+      // Start clean even if an earlier run stopped half-way: no open invitation, not an active member.
+      // Memberships are never deleted (migration 20261130090000): the previous run deactivated the candidate,
+      // and accepting a new invitation brings them back with the invited role.
       for (const i of must(await owner.rpc("list_invitations", { p_center: A.centerId }), "list"))
         if (i.phone === CANDIDATE && !i.accepted_at && !i.revoked_at)
           await owner.rpc("revoke_invitation", { p_invitation: i.id });
-      await owner
-        .from("memberships")
-        .delete()
-        .eq("center_id", A.centerId)
-        .eq("user_id", candidate.userId);
+      await owner.rpc("deactivate_member", { p_center: A.centerId, p_user: candidate.userId });
       const [inv] = must(
         await teacher.rpc("create_invitation", {
           p_center: A.centerId,
@@ -518,14 +516,58 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
         "candidate classes",
       );
       expect(classes.map((c: { id: string }) => c.id)).toEqual([A.classId]);
-      // Clean up so the next run repeats the whole flow.
-      const removed = await owner
+
+      // Role change: assistant → front desk. The assistant link goes; the center's students open up.
+      expect(
+        (
+          await owner.rpc("set_member_role", {
+            p_center: A.centerId,
+            p_user: candidate.userId,
+            p_role: "front_desk",
+            p_teacher: null,
+          })
+        ).error,
+      ).toBeNull();
+      expect(
+        must(await candidate.client.from("students").select("id").eq("center_id", A.centerId), "s")
+          .length,
+      ).toBeGreaterThan(0);
+      const staff = must(await owner.rpc("center_staff", { p_center: A.centerId }), "staff");
+      expect(staff.find((p) => p.user_id === candidate.userId)).toMatchObject({
+        role: "front_desk",
+        teacher_names: [],
+        deactivated_at: null,
+      });
+      // Only the owner changes roles, and nobody deletes a membership.
+      expect(
+        (
+          await teacher.rpc("set_member_role", {
+            p_center: A.centerId,
+            p_user: candidate.userId,
+            p_role: "accountant",
+            p_teacher: null,
+          })
+        ).error?.code,
+      ).toBe("42501");
+      const del = await (owner as unknown as SupabaseClient)
         .from("memberships")
         .delete()
         .eq("center_id", A.centerId)
         .eq("user_id", candidate.userId)
         .select("id");
-      expect(removed.data).toHaveLength(1);
+      expect(del.data ?? []).toEqual([]);
+
+      // Deactivated: the person reads nothing of the center. (This is also the clean-up for the next run.)
+      expect(
+        (await owner.rpc("deactivate_member", { p_center: A.centerId, p_user: candidate.userId }))
+          .error,
+      ).toBeNull();
+      expect(
+        must(await candidate.client.from("students").select("id"), "students after").length,
+      ).toBe(0);
+      expect(must(await candidate.client.from("centers").select("id"), "centers after")).toEqual(
+        [],
+      );
     }, 60_000);
 
     it("a shared front-desk device records the person who switched in, and nothing while locked", async () => {
@@ -620,12 +662,12 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
         });
         expect(locked.error?.message).toBe("Switch in with your PIN first");
       } finally {
-        await owner
-          .from("memberships")
-          .delete()
-          .eq("center_id", A.centerId)
-          .eq("user_id", deviceId);
+        // Unpair (deactivate, never delete): the code was claimed at once, so it does not count toward the
+        // 20 unused pairing codes a day; deactivated devices do not count at all.
+        await owner.rpc("deactivate_member", { p_center: A.centerId, p_user: deviceId });
       }
+      expect(must(await device.rpc("device_active_person", {}), "after unpairing")).toEqual([]);
+      expect(must(await dev.from("students").select("id"), "device after")).toEqual([]);
     }, 60_000);
   });
 
@@ -693,6 +735,81 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
     // Keep the test center tidy: deactivate (the catalog has no deletes).
     await db.from("classes").update({ active: false }).eq("id", classId);
     await db.from("teachers").update({ active: false }).eq("id", teacherId);
+  }, 60_000);
+
+  it("extras: the accountant adds one, front desk charges it once per key, teachers see no prices", async () => {
+    const acct = A.people.accountant.client as unknown as SupabaseClient;
+    const desk = A.people.front_desk.client;
+    const extra = await ensureRow<{ id: string }>(
+      () =>
+        acct
+          .from("extras")
+          .select("id")
+          .eq("center_id", A.centerId)
+          .eq("name", "Live booklet")
+          .maybeSingle(),
+      () =>
+        acct
+          .from("extras")
+          .insert({
+            center_id: A.centerId,
+            kind: "booklet",
+            name: "Live booklet",
+            price_piastres: 2500,
+          })
+          .select("id")
+          .single(),
+      "extra",
+    );
+    const key = crypto.randomUUID();
+    const first = await money.chargeExtra(desk, {
+      key,
+      centerId: A.centerId,
+      studentId: A.studentId,
+      extraId: extra,
+      quantity: 2,
+    });
+    const again = await money.chargeExtra(desk, {
+      key,
+      centerId: A.centerId,
+      studentId: A.studentId,
+      extraId: extra,
+      quantity: 2,
+    });
+    expect(again.id).toBe(first.id);
+    const rows = must(
+      await (desk as unknown as SupabaseClient)
+        .from("ledger_entries")
+        .select("amount_piastres, created_by_name")
+        .eq("id", key),
+      "charge",
+    );
+    expect(rows).toEqual([{ amount_piastres: 5000, created_by_name: label("front_desk", "A") }]);
+    const teacherRaw = A.people.teacher.client as unknown as SupabaseClient;
+    expect(must(await teacherRaw.from("extras").select("id"), "teacher extras")).toEqual([]);
+  }, 60_000);
+
+  it("only the owner edits the center profile and setup presets", async () => {
+    const owner = A.people.owner.client;
+    const acct = A.people.accountant.client;
+    expect(
+      (
+        await owner
+          .from("centers")
+          .update({ default_lang: "ar", preset_billing: "per_session", preset_pay: "percentage" })
+          .eq("id", A.centerId)
+      ).error,
+    ).toBeNull();
+    const blocked = await acct
+      .from("centers")
+      .update({ preset_billing: "term" })
+      .eq("id", A.centerId)
+      .select("id");
+    expect(blocked.data ?? []).toEqual([]);
+    const progress = must(await owner.rpc("center_progress", { p_center: A.centerId }), "progress");
+    expect(progress[0]).toMatchObject({ has_class: true, has_student: true, has_staff: true });
+    const other = must(await owner.rpc("center_progress", { p_center: B.centerId }), "other");
+    expect(other).toEqual([]);
   }, 60_000);
 
   it("two devices record payments and approve a session, and both read identical balances after a refresh", async () => {
