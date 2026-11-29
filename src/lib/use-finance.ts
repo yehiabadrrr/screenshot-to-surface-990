@@ -1,17 +1,51 @@
 import { useMemo } from "react";
-import { billedStudents, computeMetrics, periodFilter, teacherPayables } from "./money-engine";
+import { METHODS, periodFilter, type Metrics } from "./money-engine";
 import { useLedger } from "./ledger-store";
+import { usePayables, usePeriodFigures } from "./money/hooks";
 
-/** Every financial number on Overview and Finance comes from here. */
+const ZERO: Metrics & { billedStudents: number } = {
+  billed: 0,
+  discounts: 0,
+  netBilled: 0,
+  grossCollections: 0,
+  refunds: 0,
+  netCollections: 0,
+  reversed: 0,
+  reversedCount: 0,
+  outstanding: 0,
+  prepaid: 0,
+  studentsOwing: 0,
+  billedStudents: 0,
+  byMethod: METHODS.map((method) => ({ method, amount: 0, count: 0 })),
+  refundsByMethod: METHODS.map((method) => ({ method, amount: 0 })),
+};
+
+/**
+ * Every financial number on Overview and Finance comes from here: the current period, the comparison period and
+ * the six-month trend, in one database call for real centers (finance_summaries) and from the in-browser engine
+ * in the demo. Teacher payables come from teacher_payables_monthly. While loading, figures are zero and
+ * `isPending` is true; `error` is set when they could not be loaded.
+ */
 export function useFinance() {
-  const { entries, filter, compare, months, branch, today, teachers, classes } = useLedger();
+  const { filter, compare, months, branch, today } = useLedger();
+  const seriesFilters = useMemo(
+    () => months.slice(-6).map((m) => ({ m, f: periodFilter(m, branch, today) })),
+    [months, branch, today],
+  );
+  const filters = useMemo(
+    () => [filter, compare, ...seriesFilters.map((x) => x.f)],
+    [filter, compare, seriesFilters],
+  );
+  const figures = usePeriodFigures(filters);
+  const payables = usePayables(filters);
   return useMemo(() => {
-    const current = computeMetrics(entries, filter);
-    const previous = computeMetrics(entries, compare);
+    const at = (i: number) => figures.data?.[i] ?? ZERO;
+    const pay = (i: number) => payables.data?.[i]?.total ?? 0;
+    const current = at(0);
+    const previous = at(1);
     // The trend chart shows the last six of the selectable months.
-    const series = months.slice(-6).map((m) => {
-      const f = periodFilter(m, branch, today);
-      const x = computeMetrics(entries, f);
+    const series = seriesFilters.map(({ m }, i) => {
+      const x = at(i + 2);
       return {
         m,
         label: new Date(`${m}-15T00:00:00Z`).toLocaleDateString("en-GB", {
@@ -22,18 +56,26 @@ export function useFinance() {
         gross: x.grossCollections,
         net: x.netCollections,
         outstanding: x.outstanding,
-        students: billedStudents(entries, f),
-        payables: teacherPayables(entries, f, teachers, classes),
+        students: x.billedStudents,
+        payables: pay(i + 2),
       };
     });
     return {
       current,
       previous,
       series,
-      payables: teacherPayables(entries, filter, teachers, classes),
-      payablesPrev: teacherPayables(entries, compare, teachers, classes),
-      students: billedStudents(entries, filter),
-      studentsPrev: billedStudents(entries, compare),
+      payables: pay(0),
+      payablesPrev: pay(1),
+      /** Payable per teacher id for the current period. */
+      payablesByTeacher: payables.data?.[0]?.byTeacher ?? new Map<string, number>(),
+      students: current.billedStudents,
+      studentsPrev: previous.billedStudents,
+      isPending: figures.isPending || payables.isPending,
+      error: figures.error ?? payables.error,
+      refetch: () => {
+        figures.refetch();
+        payables.refetch();
+      },
     };
-  }, [entries, filter, compare, months, branch, today, teachers, classes]);
+  }, [figures, payables, seriesFilters]);
 }

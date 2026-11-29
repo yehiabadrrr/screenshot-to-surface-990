@@ -50,6 +50,28 @@ export function UnsavedBar() {
   );
 }
 
+/** Shown above figures that could not be loaded, so zeros are never mistaken for real totals. */
+export function LoadError({ error, retry }: { error: unknown; retry: () => void }) {
+  const { t } = useI18n();
+  if (!error) return null;
+  return (
+    <p
+      role="alert"
+      className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+    >
+      {t(error instanceof Error && error.message ? error.message : "Could not load the figures.")}
+      <button
+        type="button"
+        onClick={retry}
+        className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
+      >
+        <RotateCcw className="size-3.5" />
+        {t("Retry")}
+      </button>
+    </p>
+  );
+}
+
 /** Beside a row that is still in the save queue: "Saving…" or "Not saved yet" with Retry. */
 export function SaveBadge({
   state,
