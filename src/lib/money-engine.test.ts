@@ -100,7 +100,15 @@ describe("period metrics", () => {
   it("per branch, November to date", () => {
     const pick = (b: string) => {
       const m = computeMetrics(seedLedger, { ...NOV, branch: b });
-      return [m.billed, m.grossCollections, m.refunds, m.reversed, m.outstanding, m.prepaid, m.studentsOwing];
+      return [
+        m.billed,
+        m.grossCollections,
+        m.refunds,
+        m.reversed,
+        m.outstanding,
+        m.prepaid,
+        m.studentsOwing,
+      ];
     };
     expect(pick("Nasr City")).toEqual([12125000, 10540000, 110000, 180000, 3549500, 849000, 42]);
     expect(pick("Heliopolis")).toEqual([5718500, 4419000, 0, 38000, 2702000, 618500, 32]);
@@ -240,7 +248,12 @@ describe("teacher pay", () => {
     expect(payableOf(t("T-102"), collected("T-102"))).toBe(566650); // 35 %
     expect(payableOf(t("T-103"), collected("T-103"))).toBe(864000); // 45 EGP × 192 attendances
     expect(payableOf(t("T-104"), collected("T-104"))).toBe(845000); // 650 EGP × 13 sessions
-    expect(teacherPayout({ type: "monthly", amount: 900000 }, { sessions: 0, attendingStudentSessions: 0, collectedTuition: 0 })).toBe(900000);
+    expect(
+      teacherPayout(
+        { type: "monthly", amount: 900000 },
+        { sessions: 0, attendingStudentSessions: 0, collectedTuition: 0 },
+      ),
+    ).toBe(900000);
   });
 });
 

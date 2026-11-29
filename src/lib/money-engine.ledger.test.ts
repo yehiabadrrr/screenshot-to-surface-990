@@ -6,7 +6,7 @@ import {
   correctEntry,
   periodFilter,
   type LedgerEntry,
-} from "./ledger";
+} from "./money-engine";
 import { formatMoney } from "./format";
 
 const base = {

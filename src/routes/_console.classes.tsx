@@ -53,7 +53,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import type { ClassItem } from "@/lib/data";
-import type { BillingRule } from "@/lib/billing";
+import type { BillingRule } from "@/lib/money-engine";
 import { useLedger } from "@/lib/ledger-store";
 import { useI18n } from "@/lib/i18n";
 import { fmtNum, localDays, localTime, ruleKindLabel, ruleSummary } from "@/lib/l10n";

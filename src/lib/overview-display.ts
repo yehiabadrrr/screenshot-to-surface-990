@@ -1,4 +1,4 @@
-import type { LedgerEntry, Filter } from "./ledger";
+import type { LedgerEntry, Filter } from "./money-engine";
 import type { SessionRecord } from "./ledger-seed";
 
 export function greetingKey(hour: number) {

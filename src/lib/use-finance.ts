@@ -1,58 +1,6 @@
 import { useMemo } from "react";
-import { payableOf, type ClassItem, type Teacher } from "./data";
-import {
-  computeMetrics,
-  collectionsForClasses,
-  periodFilter,
-  reversedIds,
-  type Filter,
-  type LedgerEntry,
-} from "./ledger";
+import { billedStudents, computeMetrics, periodFilter, teacherPayables } from "./money-engine";
 import { useLedger } from "./ledger-store";
-
-/**
- * Accrued teacher payables for a window (percentage models use ledger collections for their classes).
- * Only the Demo Center has a teacher catalog; its session and attendance counts are sample figures, so these
- * payables are illustrative there. Customer centers have no teachers yet and therefore no payables.
- */
-export function teacherPayables(
-  entries: LedgerEntry[],
-  f: Filter,
-  teachers: Teacher[],
-  classes: ClassItem[],
-) {
-  return teachers
-    .filter((t) => f.branch === "all" || t.branch === f.branch)
-    .reduce(
-      (s, t) =>
-        s +
-        payableOf(
-          t,
-          collectionsForClasses(
-            entries,
-            f,
-            new Set(classes.filter((c) => c.teacherId === t.id).map((c) => c.id)),
-          ),
-        ),
-      0,
-    );
-}
-
-/** Students billed in the window = active students for the period. */
-export function billedStudents(entries: LedgerEntry[], f: Filter) {
-  const rev = reversedIds(entries);
-  const ids = new Set<string>();
-  for (const e of entries)
-    if (
-      e.type === "Charge" &&
-      !rev.has(e.id) &&
-      e.date >= f.from &&
-      e.date <= f.to &&
-      (f.branch === "all" || e.branch === f.branch)
-    )
-      ids.add(e.studentId);
-  return ids.size;
-}
 
 /** Every financial number on Overview and Finance comes from here. */
 export function useFinance() {

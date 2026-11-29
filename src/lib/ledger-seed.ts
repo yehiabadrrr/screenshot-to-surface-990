@@ -11,12 +11,12 @@ import {
 import {
   sessionOutcome,
   sessionIdFor,
-  classWeekdays,
-  weekdayOf,
   type BillingRule,
   type Mark,
-} from "./billing";
-import type { LedgerEntry, Method } from "./ledger";
+  type LedgerEntry,
+  type Method,
+} from "./money-engine";
+import { classWeekdays, weekdayOf } from "./schedule";
 
 /** Demo ledger, Jun 2026 → 17 Nov 2026. Deterministic so every screen agrees. */
 export const SEED_END = "2026-11-17";

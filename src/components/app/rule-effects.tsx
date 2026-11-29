@@ -1,4 +1,4 @@
-import { sessionOutcome, type BillingRule, type Mark } from "@/lib/billing";
+import { sessionOutcome, type BillingRule, type Mark } from "@/lib/money-engine";
 import { outcomeText } from "@/lib/l10n";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";

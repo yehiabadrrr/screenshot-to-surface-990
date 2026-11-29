@@ -49,15 +49,23 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RecordPaymentDialog } from "@/components/app/record-payment";
 import { PeriodBranchFilter } from "@/components/app/filters";
 import { AddStudent } from "@/components/app/add-student";
-import { computeMetrics, displayStatus, reversedIds, type LedgerEntry } from "@/lib/ledger";
+import {
+  collectionsReconcile,
+  computeMetrics,
+  displayStatus,
+  reversedIds,
+  type LedgerEntry,
+  attendanceRate,
+  pctChange,
+  sessionIdFor,
+} from "@/lib/money-engine";
 import { useLedger, monthLabel } from "@/lib/ledger-store";
 import { useFinance } from "@/lib/use-finance";
-import { attendanceRate, pctChange } from "@/lib/finance";
 import { formatMoney, formatNumber, formatPercent } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { fmtNum, kAxis, localTime, monthShort, shortDateL, timeOfDay } from "@/lib/l10n";
 import { useCenter } from "@/lib/center-context";
-import { classWeekdays, weekdayOf, sessionIdFor } from "@/lib/billing";
+import { classWeekdays, weekdayOf } from "@/lib/schedule";
 import { useAttention, useNow } from "@/lib/attention";
 import {
   hasPriorData,
@@ -353,8 +361,7 @@ function Figure({
 function RevenuePanel({ className }: { className?: string }) {
   const { t, lang, rtl, period, f, c } = useScope();
   const series = f.series.map((item) => ({ ...item, label: monthShort(item.m, lang) }));
-  const mismatch =
-    Math.abs(c.byMethod.reduce((sum, item) => sum + item.amount, 0) - c.grossCollections) > 0.005;
+  const mismatch = !collectionsReconcile(c);
   return (
     <Panel
       className={className}

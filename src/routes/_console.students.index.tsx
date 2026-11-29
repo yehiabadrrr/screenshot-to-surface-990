@@ -49,7 +49,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { balancesAsOf } from "@/lib/ledger";
+import { balancesAsOf } from "@/lib/money-engine";
 import { useLedger, todayIso } from "@/lib/ledger-store";
 import { useCenter } from "@/lib/center-context";
 import { useDemoMode } from "@/lib/demo-mode";

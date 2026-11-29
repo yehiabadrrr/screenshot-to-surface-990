@@ -60,8 +60,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { ClassItem } from "@/lib/data";
-import { balancesAsOf, reversedIds, displayStatus, type LedgerEntry } from "@/lib/ledger";
-import { packageRemaining, type BillingRule } from "@/lib/billing";
+import {
+  balancesAsOf,
+  reversedIds,
+  displayStatus,
+  type LedgerEntry,
+  packageRemaining,
+  type BillingRule,
+} from "@/lib/money-engine";
 import { useLedger, todayIso } from "@/lib/ledger-store";
 import { RecordPaymentDialog } from "@/components/app/record-payment";
 import { useI18n } from "@/lib/i18n";

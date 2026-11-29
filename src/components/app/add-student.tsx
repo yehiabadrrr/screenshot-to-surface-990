@@ -24,7 +24,7 @@ import {
 import { RuleEditor, ruleIsValid } from "./rule-editor";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useLedger } from "@/lib/ledger-store";
-import type { BillingRule } from "@/lib/billing";
+import type { BillingRule } from "@/lib/money-engine";
 import { useI18n } from "@/lib/i18n";
 import { ruleKindLabel, ruleSummary } from "@/lib/l10n";
 import { contactErrors } from "@/lib/student-display";

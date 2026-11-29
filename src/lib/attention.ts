@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { balancesAsOf, computeMetrics } from "./ledger";
-import { packageRemaining, classWeekdays, weekdayOf, sessionIdFor } from "./billing";
+import { balancesAsOf, computeMetrics, packageRemaining, sessionIdFor } from "./money-engine";
+import { classWeekdays, weekdayOf } from "./schedule";
 import { useLedger } from "./ledger-store";
 import { attendanceLabel, cairoNow, classStartMinutes } from "./overview-display";
 

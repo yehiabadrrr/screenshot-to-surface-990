@@ -57,7 +57,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { RecordPaymentDialog } from "@/components/app/record-payment";
-import { METHODS, displayStatus, reversedIds, type LedgerEntry, type Method } from "@/lib/ledger";
+import {
+  METHODS,
+  displayStatus,
+  reversedIds,
+  type LedgerEntry,
+  type Method,
+} from "@/lib/money-engine";
 import { useLedger, monthLabel } from "@/lib/ledger-store";
 import { useFinance } from "@/lib/use-finance";
 import { egp, formatPercent } from "@/lib/format";

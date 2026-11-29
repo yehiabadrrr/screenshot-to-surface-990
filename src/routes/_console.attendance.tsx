@@ -48,15 +48,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  classWeekdays,
-  weekdayOf,
   sessionIdFor,
   sessionOutcome,
   packageRemaining,
   linkedEntry,
   type AttendanceStatus,
   type Mark,
-} from "@/lib/billing";
+} from "@/lib/money-engine";
+import { classWeekdays, weekdayOf } from "@/lib/schedule";
 import { useLedger, todayIso, teacherActorsOf } from "@/lib/ledger-store";
 import { useI18n } from "@/lib/i18n";
 import { egp } from "@/lib/format";

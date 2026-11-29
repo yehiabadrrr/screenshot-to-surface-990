@@ -8,10 +8,8 @@
  */
 import { classes, students, teachers, seedEnrollmentRules, enrollmentKey } from "@/lib/data";
 import { seedLedger, SEED_END } from "@/lib/ledger-seed";
-import type { LedgerEntry, Method } from "@/lib/ledger";
-import type { BillingRule } from "@/lib/billing";
-import type { CompensationModel } from "@/lib/finance";
-import { WEEKDAYS } from "@/lib/billing";
+import type { LedgerEntry, Method, BillingRule, CompensationModel } from "@/lib/money-engine";
+import { WEEKDAYS } from "@/lib/schedule";
 import { DEMO_BRANCH_IDS, DEMO_CENTER_ID } from "@/lib/demo-seed";
 
 const lit = (v: string | number | boolean | null | undefined) =>

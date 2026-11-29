@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { balancesAsOf, reversedIds } from "@/lib/ledger";
+import { balancesAsOf, reversedIds } from "@/lib/money-engine";
 import { classes, students, teachers } from "@/lib/data";
 import { DEMO_CENTER_ID } from "@/lib/demo-seed";
 import { SUPABASE_DIR, supabaseLikeDb } from "./pglite-supabase";

@@ -8,8 +8,8 @@ import {
   packageSessionPiastres,
   sessionOutcome,
   type BillingRule,
-} from "./billing";
-import type { LedgerEntry } from "./ledger";
+  type LedgerEntry,
+} from "./money-engine";
 
 const monthly: BillingRule = { kind: "monthly", fee: 45000 };
 const perSession: BillingRule = { kind: "per_session", rate: 7000, chargeNoShow: false };

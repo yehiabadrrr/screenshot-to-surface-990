@@ -1,10 +1,669 @@
-/** Temporary entry point: the engine tests are written against this module before the code moves into it. */
-export * from "./ledger";
-export * from "./billing";
-export * from "./finance";
-export { teacherPayables, billedStudents } from "./use-finance";
-export { payableOf } from "./data";
-import type { Metrics } from "./ledger";
+/**
+ * Markazly money engine: every money and attendance calculation, as pure functions over ledger entries.
+ *
+ * Real centers: the database is the source of truth (the views in migration 20261128130000 and the posting
+ * functions in 20261128120000); these functions only preview a change before it is saved, and are tested against
+ * the same cases as the SQL. The Demo Center and /demo run entirely on them, in the browser.
+ *
+ * Sections: ledger and period metrics · billing rules and attendance posting · teacher pay · reconciliation.
+ * All amounts are integer piastres (src/lib/money.ts).
+ */
+import type { ClassItem, Teacher } from "./data";
+
+/* ======================================================================================================
+ * Ledger
+ * ==================================================================================================== */
+/**
+ * Markazly ledger: the single source for every financial figure.
+ *
+ * Definitions (all amounts in integer piastres, see src/lib/money.ts; filtered by period + branch of the entry):
+ * - Billed revenue (gross): tuition charges issued in the period.
+ * - Discounts: reductions granted on charges in the period.
+ * - Net billed: billed revenue − discounts.
+ * - Gross collections: completed, non-reversed payments dated in the period.
+ * - Refunds: completed, non-reversed money returned to students in the period.
+ * - Net collections: gross collections − refunds.
+ * - Pending: payments awaiting confirmation. Excluded from collections and balances.
+ * - Reversed: entries cancelled by a Reversal record. Excluded from every total;
+ *   the original and the reversal both stay in the ledger as the audit trail.
+ * - Student balance (as of a date): charges − discounts − payments + refunds.
+ *   Positive = owes (outstanding receivable). Negative = prepaid credit.
+ * - Outstanding receivables: sum of positive balances as of period end.
+ * - Prepaid balances: sum of negative balances (shown positive) as of period end.
+ */
+export const METHODS = ["Cash", "InstaPay", "Fawry", "Bank transfer", "Other"] as const;
+export type Method = (typeof METHODS)[number];
+/** PackageUse consumes one prepaid session; it has no money effect (amount 0). */
+export type EntryType = "Charge" | "Payment" | "Refund" | "Discount" | "Reversal" | "PackageUse";
+
+export interface LedgerEntry {
+  id: string;
+  type: EntryType;
+  studentId: string;
+  classId?: string | undefined;
+  branch: string;
+  /** Business date, YYYY-MM-DD. */
+  date: string;
+  /** Integer piastres, always positive; the type decides the direction. */
+  amount: number;
+  method?: Method | undefined;
+  status: "Completed" | "Pending";
+  reference?: string | undefined;
+  note?: string | undefined;
+  enteredBy: string;
+  /** ISO timestamp of when it was entered. */
+  enteredAt: string;
+  /** Reversal → the entry it cancels. */
+  reversesId?: string | undefined;
+  /** Replacement payment → the entry it corrects. */
+  replacesId?: string | undefined;
+  reason?: string | undefined;
+  /** Attendance session this entry was posted from. */
+  sessionId?: string | undefined;
+  /** On a Charge: number of prepaid sessions bought. */
+  packageSessions?: number | undefined;
+  /** On a Charge: a session charged at the package's per-session price (package used up). */
+  packageOverage?: boolean | undefined;
+}
+
+export interface Filter {
+  from: string;
+  to: string;
+  branch: string | "all";
+}
+export type DisplayStatus = "Completed" | "Pending" | "Reversed";
+
+export const reversedIds = (entries: LedgerEntry[]) =>
+  new Set(entries.filter((e) => e.type === "Reversal" && e.reversesId).map((e) => e.reversesId!));
+
+export function displayStatus(e: LedgerEntry, reversed: Set<string>): DisplayStatus {
+  if (reversed.has(e.id)) return "Reversed";
+  return e.status;
+}
+
+/** Counts toward totals: completed and not reversed. Reversal rows themselves never count. */
+const counts = (e: LedgerEntry, reversed: Set<string>) =>
+  e.type !== "Reversal" &&
+  e.type !== "PackageUse" &&
+  e.status === "Completed" &&
+  !reversed.has(e.id);
+
+const inBranch = (e: LedgerEntry, branch: Filter["branch"]) =>
+  branch === "all" || e.branch === branch;
+const inRange = (e: LedgerEntry, f: Filter) =>
+  e.date >= f.from && e.date <= f.to && inBranch(e, f.branch);
+const sum = (xs: LedgerEntry[]) => xs.reduce((s, e) => s + e.amount, 0);
+
+export function balancesAsOf(
+  entries: LedgerEntry[],
+  asOf: string,
+  branch: Filter["branch"] = "all",
+) {
+  const reversed = reversedIds(entries);
+  const map = new Map<string, number>();
+  for (const e of entries) {
+    if (e.date > asOf || !inBranch(e, branch) || !counts(e, reversed)) continue;
+    const sign = e.type === "Charge" || e.type === "Refund" ? 1 : -1; // Payment, Discount reduce
+    map.set(e.studentId, (map.get(e.studentId) ?? 0) + sign * e.amount);
+  }
+  return map;
+}
+
+export interface Metrics {
+  billed: number;
+  discounts: number;
+  netBilled: number;
+  grossCollections: number;
+  refunds: number;
+  netCollections: number;
+  pending: number;
+  pendingCount: number;
+  reversed: number;
+  reversedCount: number;
+  outstanding: number;
+  prepaid: number;
+  studentsOwing: number;
+  byMethod: { method: Method; amount: number; count: number }[];
+  refundsByMethod: { method: Method; amount: number }[];
+}
+
+export function computeMetrics(entries: LedgerEntry[], f: Filter): Metrics {
+  const reversed = reversedIds(entries);
+  const period = entries.filter((e) => inRange(e, f));
+  const live = period.filter((e) => counts(e, reversed));
+  const of = (t: EntryType) => live.filter((e) => e.type === t);
+  const payments = of("Payment");
+  const refundsL = of("Refund");
+  const billed = sum(of("Charge"));
+  const discounts = sum(of("Discount"));
+  const grossCollections = sum(payments);
+  const refunds = sum(refundsL);
+  const pendingL = period.filter(
+    (e) => e.type === "Payment" && e.status === "Pending" && !reversed.has(e.id),
+  );
+  const reversedL = period.filter((e) => reversed.has(e.id));
+  const balances = balancesAsOf(entries, f.to, f.branch);
+  let outstanding = 0,
+    prepaid = 0,
+    studentsOwing = 0;
+  for (const b of balances.values()) {
+    if (b > 0) {
+      outstanding += b;
+      studentsOwing++;
+    } else prepaid -= b;
+  }
+  return {
+    billed,
+    discounts,
+    netBilled: billed - discounts,
+    grossCollections,
+    refunds,
+    netCollections: grossCollections - refunds,
+    pending: sum(pendingL),
+    pendingCount: pendingL.length,
+    reversed: sum(reversedL),
+    reversedCount: reversedL.length,
+    outstanding,
+    prepaid,
+    studentsOwing,
+    byMethod: METHODS.map((m) => {
+      const xs = payments.filter((e) => e.method === m);
+      return { method: m, amount: sum(xs), count: xs.length };
+    }),
+    refundsByMethod: METHODS.map((m) => ({
+      method: m,
+      amount: sum(refundsL.filter((e) => e.method === m)),
+    })),
+  };
+}
+
+/** Gross collections attributed to a set of classes (used for % teacher payouts). */
+export function collectionsForClasses(entries: LedgerEntry[], f: Filter, classIds: Set<string>) {
+  const reversed = reversedIds(entries);
+  return sum(
+    entries.filter(
+      (e) =>
+        e.type === "Payment" &&
+        e.classId &&
+        classIds.has(e.classId) &&
+        inRange(e, f) &&
+        counts(e, reversed),
+    ),
+  );
+}
+
+export function billedByClass(entries: LedgerEntry[], f: Filter) {
+  const reversed = reversedIds(entries);
+  const map = new Map<string, number>();
+  for (const e of entries) {
+    if (e.type !== "Charge" || !e.classId || !inRange(e, f) || !counts(e, reversed)) continue;
+    map.set(e.classId, (map.get(e.classId) ?? 0) + e.amount);
+  }
+  return map;
+}
+
+/* ---------- periods ---------- */
+export const monthEnd = (ym: string) => {
+  const [y, m] = ym.split("-").map(Number) as [number, number];
+  return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
+};
+export const prevMonth = (ym: string) => {
+  const [y, m] = ym.split("-").map(Number) as [number, number];
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+};
+
+/** Period window; a current month runs to `today` (month to date). */
+export function periodFilter(ym: string, branch: Filter["branch"], today: string): Filter {
+  const end = monthEnd(ym);
+  return { from: `${ym}-01`, to: end < today ? end : today, branch };
+}
+
+/** Comparison window: same number of days in the previous month. */
+export function comparisonFilter(current: Filter): Filter {
+  const ym = current.from.slice(0, 7);
+  const pm = prevMonth(ym);
+  const day = current.to.slice(8, 10);
+  const pEnd = monthEnd(pm);
+  const to = `${pm}-${day}` < pEnd ? `${pm}-${day}` : pEnd;
+  return { from: `${pm}-01`, to, branch: current.branch };
+}
+
+/* ---------- writes (append-only) ---------- */
+export function nextId(entries: LedgerEntry[], prefix: "TX-" | "INV-") {
+  const max = entries.reduce(
+    (m, e) => (e.id.startsWith(prefix) ? Math.max(m, Number(e.id.slice(prefix.length)) || 0) : m),
+    0,
+  );
+  return `${prefix}${max + 1}`;
+}
+export const nextTxnId = (entries: LedgerEntry[]) => nextId(entries, "TX-");
+
+export type NewPayment = Omit<LedgerEntry, "id" | "type" | "enteredAt"> & { type?: "Payment" };
+
+export function appendPayment(
+  entries: LedgerEntry[],
+  p: NewPayment,
+  now = new Date().toISOString(),
+) {
+  if (!(p.amount > 0)) throw new Error("Amount must be greater than zero");
+  const entry: LedgerEntry = { ...p, type: "Payment", id: nextTxnId(entries), enteredAt: now };
+  return { entries: [...entries, entry], entry };
+}
+
+/**
+ * Correct a completed entry without editing it: append a Reversal (with reason),
+ * and optionally a replacement payment with the corrected amount.
+ */
+export function correctEntry(
+  entries: LedgerEntry[],
+  id: string,
+  opts: { reason: string; by: string; date: string; correctedAmount?: number },
+  now = new Date().toISOString(),
+) {
+  const original = entries.find((e) => e.id === id);
+  if (!original) throw new Error("Transaction not found");
+  if (original.type === "Charge" || original.type === "Reversal" || original.type === "PackageUse")
+    throw new Error("This entry cannot be corrected here");
+  if (reversedIds(entries).has(id)) throw new Error("Already reversed");
+  if (!opts.reason.trim()) throw new Error("A reason is required");
+  let next = [...entries];
+  const reversal: LedgerEntry = {
+    id: nextTxnId(next),
+    type: "Reversal",
+    studentId: original.studentId,
+    classId: original.classId,
+    branch: original.branch,
+    date: opts.date,
+    amount: original.amount,
+    method: original.method,
+    status: "Completed",
+    enteredBy: opts.by,
+    enteredAt: now,
+    reversesId: id,
+    reason: opts.reason.trim(),
+  };
+  next.push(reversal);
+  let replacement: LedgerEntry | undefined;
+  if (opts.correctedAmount && opts.correctedAmount > 0) {
+    replacement = {
+      ...original,
+      id: nextTxnId(next),
+      date: original.date,
+      amount: opts.correctedAmount,
+      enteredBy: opts.by,
+      enteredAt: now,
+      replacesId: id,
+      reason: opts.reason.trim(),
+      note: `Corrects ${id}${original.note ? ` · ${original.note}` : ""}`,
+    };
+    next = [...next, replacement];
+  }
+  return { entries: next, reversal, replacement };
+}
+
+/* ======================================================================================================
+ * Billing rules and attendance → ledger posting
+ * ==================================================================================================== */
+/**
+ * Billing rules and attendance → ledger posting.
+ *
+ * How each attendance status bills, per rule:
+ * | Rule          | Present            | Absent                              | Excused   | Unmarked  |
+ * |---------------|--------------------|-------------------------------------|-----------|-----------|
+ * | Monthly fee   | no session charge  | no session charge                   | none      | none      |
+ * | Per session   | charge the rate    | charge only if "charge no-shows"    | none      | none      |
+ * | Package       | use 1 session      | use 1 only if "count no-shows"      | none      | none      |
+ * Package with 0 sessions left: a billable status is charged at the package's per-session price
+ * (packageSessionPiastres), so every run of n such sessions adds up exactly to the package price.
+ * All amounts are integer piastres (src/lib/money.ts).
+ * Unmarked never creates a charge, before or after finalization.
+ */
+
+export type BillingRule =
+  | { kind: "monthly"; fee: number }
+  | { kind: "per_session"; rate: number; chargeNoShow: boolean }
+  | { kind: "package"; sessions: number; price: number; countNoShow: boolean };
+
+export type AttendanceStatus = "Present" | "Absent" | "Excused";
+export type Mark = AttendanceStatus | undefined;
+
+export type OutcomeCode =
+  | "unmarked"
+  | "monthly"
+  | "excused"
+  | "absent_free"
+  | "charge"
+  | "no_show_charge"
+  | "package_use"
+  | "package_exhausted";
+export type Outcome =
+  | { kind: "none"; code: OutcomeCode }
+  | { kind: "charge"; code: OutcomeCode; amount: number }
+  | { kind: "package_use"; code: OutcomeCode };
+
+/**
+ * The k-th (0-based) session charged at a package's per-session price: floor(price / n) piastres, and every n-th
+ * takes the remainder, so n of them add up exactly to the package price. Mirrors package_session_piastres() in SQL.
+ */
+export function packageSessionPiastres(price: number, sessions: number, index: number) {
+  const base = Math.floor(price / sessions);
+  return index % sessions === sessions - 1 ? price - base * (sessions - 1) : base;
+}
+
+export function sessionOutcome(
+  rule: BillingRule,
+  status: Mark,
+  packageRemaining: number,
+  /** Sessions already charged at the package's per-session price (live), for the remainder rule. */
+  overageCount = 0,
+): Outcome {
+  if (!status) return { kind: "none", code: "unmarked" };
+  if (rule.kind === "monthly") return { kind: "none", code: "monthly" };
+  if (status === "Excused") return { kind: "none", code: "excused" };
+  if (rule.kind === "per_session") {
+    if (status === "Present") return { kind: "charge", code: "charge", amount: rule.rate };
+    return rule.chargeNoShow
+      ? { kind: "charge", code: "no_show_charge", amount: rule.rate }
+      : { kind: "none", code: "absent_free" };
+  }
+  const billable = status === "Present" || rule.countNoShow;
+  if (!billable) return { kind: "none", code: "absent_free" };
+  if (packageRemaining > 0) return { kind: "package_use", code: "package_use" };
+  return {
+    kind: "charge",
+    code: "package_exhausted",
+    amount: packageSessionPiastres(rule.price, rule.sessions, overageCount),
+  };
+}
+
+export const sessionIdFor = (classId: string, date: string) => `SES-${classId}-${date}`;
+
+const live = (entries: LedgerEntry[]) => {
+  const rev = reversedIds(entries);
+  return (e: LedgerEntry) => !rev.has(e.id);
+};
+
+export function packageRemaining(entries: LedgerEntry[], studentId: string, classId: string) {
+  const ok = live(entries);
+  let left = 0;
+  for (const e of entries) {
+    if (e.studentId !== studentId || e.classId !== classId || !ok(e)) continue;
+    if (e.type === "Charge" && e.packageSessions) left += e.packageSessions;
+    if (e.type === "PackageUse") left -= 1;
+  }
+  return left;
+}
+
+/** Live sessions charged at the package's per-session price for a student in a class. */
+export function packageOverageCount(entries: LedgerEntry[], studentId: string, classId: string) {
+  const ok = live(entries);
+  return entries.filter(
+    (e) => e.studentId === studentId && e.classId === classId && e.packageOverage && ok(e),
+  ).length;
+}
+
+/** The live (non-reversed) ledger entry linked to a student in a session, if any. */
+export function linkedEntry(entries: LedgerEntry[], sessionId: string, studentId: string) {
+  const ok = live(entries);
+  return entries.find(
+    (e) =>
+      e.sessionId === sessionId &&
+      e.studentId === studentId &&
+      (e.type === "Charge" || e.type === "PackageUse") &&
+      ok(e),
+  );
+}
+
+export interface SessionInput {
+  sessionId: string;
+  classId: string;
+  date: string;
+  branch: string;
+  marks: Record<string, Mark>;
+  enrollments: { studentId: string; rule: BillingRule }[];
+  by: string;
+  now: string;
+}
+
+function entryFor(
+  entries: LedgerEntry[],
+  o: Outcome,
+  s: Omit<SessionInput, "marks" | "enrollments">,
+  studentId: string,
+  date: string,
+  extra: Partial<LedgerEntry> = {},
+): LedgerEntry | null {
+  const base = {
+    studentId,
+    classId: s.classId,
+    branch: s.branch,
+    date,
+    status: "Completed" as const,
+    enteredBy: s.by,
+    enteredAt: s.now,
+    sessionId: s.sessionId,
+    ...extra,
+  };
+  if (o.kind === "charge")
+    return {
+      ...base,
+      id: nextId(entries, "INV-"),
+      type: "Charge",
+      amount: o.amount,
+      ...(o.code === "package_exhausted" ? { packageOverage: true } : {}),
+      note:
+        extra.note ??
+        (o.code === "package_exhausted"
+          ? `Session ${s.date} · package used up, unit price`
+          : `Session ${s.date}`),
+    };
+  if (o.kind === "package_use")
+    return {
+      ...base,
+      id: nextId(entries, "TX-"),
+      type: "PackageUse",
+      amount: 0,
+      note: extra.note ?? `Session ${s.date} · 1 package session`,
+    };
+  return null;
+}
+
+/**
+ * Post a finalized session: one linked entry per billable student. Idempotent per
+ * student (an existing live linked entry is never duplicated).
+ */
+export function finalizeSession(entries: LedgerEntry[], s: SessionInput) {
+  let next = [...entries];
+  const created: LedgerEntry[] = [];
+  for (const { studentId, rule } of s.enrollments) {
+    if (linkedEntry(next, s.sessionId, studentId)) continue;
+    const o = sessionOutcome(
+      rule,
+      s.marks[studentId],
+      rule.kind === "package" ? packageRemaining(next, studentId, s.classId) : 0,
+      packageOverageCount(next, studentId, s.classId),
+    );
+    const e = entryFor(next, o, s, studentId, s.date);
+    if (e) {
+      next = [...next, e];
+      created.push(e);
+    }
+  }
+  return { entries: next, created };
+}
+
+export interface AmendInput {
+  sessionId: string;
+  classId: string;
+  date: string;
+  branch: string;
+  studentId: string;
+  rule: BillingRule;
+  from: Mark;
+  to: Mark;
+  reason: string;
+  by: string;
+  now: string;
+  today: string;
+}
+
+/**
+ * Change a mark after finalization. Never edits posted entries: reverses the linked
+ * entry (with reason) and posts a new one only when the billing effect changes.
+ */
+export function amendAttendance(entries: LedgerEntry[], a: AmendInput) {
+  if (!a.reason.trim()) throw new Error("A reason is required");
+  if (a.from === a.to) throw new Error("Status is unchanged");
+  const existing = linkedEntry(entries, a.sessionId, a.studentId);
+  const remainingIfReversed =
+    a.rule.kind === "package"
+      ? packageRemaining(entries, a.studentId, a.classId) +
+        (existing?.type === "PackageUse" ? 1 : 0)
+      : 0;
+  const o = sessionOutcome(
+    a.rule,
+    a.to,
+    remainingIfReversed,
+    packageOverageCount(entries, a.studentId, a.classId) - (existing?.packageOverage ? 1 : 0),
+  );
+  const same = existing
+    ? (o.kind === "charge" && existing.type === "Charge" && existing.amount === o.amount) ||
+      (o.kind === "package_use" && existing.type === "PackageUse")
+    : o.kind === "none";
+  if (same) return { entries, reversal: undefined, created: undefined };
+  let next = [...entries];
+  let reversal: LedgerEntry | undefined;
+  if (existing) {
+    reversal = {
+      id: nextId(next, "TX-"),
+      type: "Reversal",
+      studentId: a.studentId,
+      classId: a.classId,
+      branch: a.branch,
+      date: a.today,
+      amount: existing.amount,
+      status: "Completed",
+      enteredBy: a.by,
+      enteredAt: a.now,
+      reversesId: existing.id,
+      sessionId: a.sessionId,
+      reason: `${a.reason.trim()} (attendance ${a.from ?? "unmarked"} → ${a.to ?? "unmarked"})`,
+    };
+    next = [...next, reversal];
+  }
+  const created =
+    entryFor(next, o, a, a.studentId, a.today, {
+      reason: a.reason.trim(),
+      note: `Adjustment · session ${a.date} · ${a.from ?? "unmarked"} → ${a.to ?? "unmarked"}`,
+    }) ?? undefined;
+  if (created) next = [...next, created];
+  return { entries: next, reversal, created };
+}
+
+/* ======================================================================================================
+ * Teacher pay
+ * ==================================================================================================== */
+export type CompensationModel =
+  | { type: "monthly"; amount: number }
+  | { type: "per_session"; amount: number }
+  | { type: "per_student"; amount: number }
+  | { type: "percentage"; percent: number };
+
+export interface PayoutInputs {
+  sessions: number;
+  attendingStudentSessions: number;
+  collectedTuition: number;
+}
+
+/** Teacher payable for a period in integer piastres (amounts in piastres), rounded once, to the piastre. */
+export function teacherPayout(model: CompensationModel, i: PayoutInputs): number {
+  switch (model.type) {
+    case "monthly":
+      return Math.round(model.amount);
+    case "per_session":
+      return Math.round(model.amount * i.sessions);
+    case "per_student":
+      return Math.round(model.amount * i.attendingStudentSessions);
+    case "percentage":
+      return Math.round((model.percent / 100) * i.collectedTuition);
+  }
+}
+
+/** Positive = student owes; negative = prepaid credit. */
+export function studentBalance(
+  charges: number,
+  payments: number,
+  discounts = 0,
+  refunds = 0,
+): number {
+  return charges - discounts - payments + refunds;
+}
+
+export function attendanceRate(present: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.round((present / total) * 1000) / 10;
+}
+
+export function pctChange(current: number, previous: number): number {
+  if (previous === 0) return 0;
+  return Math.round(((current - previous) / previous) * 1000) / 10;
+}
+
+/** A sample teacher's payable: activity counts from the teacher record, collections from the ledger. */
+export const payableOf = (t: Teacher, collected: number) =>
+  teacherPayout(t.model, {
+    sessions: t.sessions,
+    attendingStudentSessions: t.attending,
+    collectedTuition: collected,
+  });
+
+/**
+ * Accrued teacher payables for a window (percentage models use ledger collections for their classes).
+ * Only the Demo Center has a teacher catalog; its session and attendance counts are sample figures, so these
+ * payables are illustrative there. Customer centers have no teachers yet and therefore no payables.
+ */
+export function teacherPayables(
+  entries: LedgerEntry[],
+  f: Filter,
+  teachers: Teacher[],
+  classes: ClassItem[],
+) {
+  return teachers
+    .filter((t) => f.branch === "all" || t.branch === f.branch)
+    .reduce(
+      (s, t) =>
+        s +
+        payableOf(
+          t,
+          collectionsForClasses(
+            entries,
+            f,
+            new Set(classes.filter((c) => c.teacherId === t.id).map((c) => c.id)),
+          ),
+        ),
+      0,
+    );
+}
+
+/** Students billed in the window = active students for the period. */
+export function billedStudents(entries: LedgerEntry[], f: Filter) {
+  const rev = reversedIds(entries);
+  const ids = new Set<string>();
+  for (const e of entries)
+    if (
+      e.type === "Charge" &&
+      !rev.has(e.id) &&
+      e.date >= f.from &&
+      e.date <= f.to &&
+      (f.branch === "all" || e.branch === f.branch)
+    )
+      ids.add(e.studentId);
+  return ids.size;
+}
+
+/* ======================================================================================================
+ * Reconciliation
+ * ==================================================================================================== */
 
 /** The overview's reconciliation: collections by method add up to gross collections, to the piastre. */
 export const collectionsReconcile = (m: Pick<Metrics, "byMethod" | "grossCollections">) =>
