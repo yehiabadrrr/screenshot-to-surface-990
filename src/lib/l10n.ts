@@ -1,6 +1,6 @@
 import type { Lang } from "./i18n";
 import { egp, formatNumber, formatPercent } from "./format";
-import type { BillingRule, Outcome } from "./billing";
+import type { BillingRule, Outcome } from "./money-engine";
 
 type T = (k: string, v?: Record<string, string | number>) => string;
 

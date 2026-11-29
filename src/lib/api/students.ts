@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { z } from "zod";
 import { requireSupabaseAuth } from "@/lib/supabase/auth-middleware";
 import type { StudentRow } from "@/lib/supabase/types";
 import {
@@ -24,19 +25,38 @@ const fail = (message: string, cause?: { message?: string; code?: string } | nul
   throw new Error(cause?.code === "42501" ? "You don't have permission to do that." : message);
 };
 
+type ListFilters = Pick<
+  z.output<typeof listStudentsInput>,
+  "centerId" | "q" | "grade" | "branchId" | "status" | "balance"
+>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function filtered<Q extends { eq: any; or: any; gt: any; lt: any }>(
+  query: Q,
+  data: ListFilters,
+): Q {
+  let out = query.eq("center_id", data.centerId) as Q;
+  const q = sanitizeSearch(data.q);
+  if (q) out = out.or(`name.ilike.*${q}*,student_code.ilike.*${q}*,phone.ilike.*${q}*`) as Q;
+  if (data.grade) out = out.eq("grade", data.grade) as Q;
+  if (data.branchId) out = out.eq("branch_id", data.branchId) as Q;
+  if (data.status) out = out.eq("status", data.status) as Q;
+  if (data.balance === "Owing") out = out.gt("balance_piastres", 0) as Q;
+  if (data.balance === "Credit") out = out.lt("balance_piastres", 0) as Q;
+  if (data.balance === "Settled") out = out.eq("balance_piastres", 0) as Q;
+  return out;
+}
+
+/** Students with their current balance (student_list view), filtered and paged in the database. */
 export const listStudents = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => listStudentsInput.parse(d))
   .handler(async ({ data, context }): Promise<{ rows: StudentRow[]; total: number }> => {
-    let query = context.supabase
-      .from("students")
-      .select(COLUMNS, { count: "exact" })
-      .eq("center_id", data.centerId);
-    const q = sanitizeSearch(data.q);
-    if (q) query = query.or(`name.ilike.*${q}*,student_code.ilike.*${q}*,phone.ilike.*${q}*`);
-    if (data.grade) query = query.eq("grade", data.grade);
-    if (data.branchId) query = query.eq("branch_id", data.branchId);
-    if (data.status) query = query.eq("status", data.status);
+    let query = filtered(
+      context.supabase.from("student_list" as "students").select(`${COLUMNS}, balance_piastres`, {
+        count: "exact",
+      }),
+      data,
+    );
     if (data.codes) {
       if (!data.codes.length) return { rows: [], total: 0 };
       query = query.in("student_code", data.codes);
@@ -54,7 +74,31 @@ export const listStudents = createServerFn({ method: "POST" })
     return { rows: (rows ?? []) as StudentRow[], total: count ?? 0 };
   });
 
-/** Every student of a center (for the screens that still join against the in-memory demo ledger). */
+/** How many students match the filters, in total and per balance segment (owing, credit, settled). */
+export const countStudentsByBalance = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => listStudentsInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const count = async (balance?: ListFilters["balance"]) => {
+      const { count: n, error } = await filtered(
+        context.supabase
+          .from("student_list" as "students")
+          .select("id", { count: "exact", head: true }),
+        { ...data, balance },
+      );
+      if (error) fail("Could not load students.", error);
+      return n ?? 0;
+    };
+    const [all, Owing, Credit, Settled] = await Promise.all([
+      count(),
+      count("Owing"),
+      count("Credit"),
+      count("Settled"),
+    ]);
+    return { all, Owing, Credit, Settled };
+  });
+
+/** Every student of a center (rosters, search and the Demo Center's in-browser ledger). */
 export const listAllStudents = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => centerScope.parse(d))

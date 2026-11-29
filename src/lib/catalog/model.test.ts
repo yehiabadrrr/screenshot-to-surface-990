@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BillingRule } from "@/lib/billing";
+import type { BillingRule } from "@/lib/money-engine";
 import {
   buildCatalog,
   classColumnsFromRule,

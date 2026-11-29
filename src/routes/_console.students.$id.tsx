@@ -60,9 +60,24 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { ClassItem } from "@/lib/data";
-import { balancesAsOf, reversedIds, displayStatus, type LedgerEntry } from "@/lib/ledger";
-import { packageRemaining, type BillingRule } from "@/lib/billing";
+import {
+  balancesAsOf,
+  reversedIds,
+  displayStatus,
+  type LedgerEntry,
+  packageRemaining,
+  type BillingRule,
+} from "@/lib/money-engine";
 import { useLedger, todayIso } from "@/lib/ledger-store";
+import {
+  useBalances,
+  useMoneyWrites,
+  usePackageLeft,
+  useSessions,
+  useStudentEntries,
+  type ViewEntry,
+} from "@/lib/money/hooks";
+import { SaveBadge } from "@/components/app/unsaved";
 import { RecordPaymentDialog } from "@/components/app/record-payment";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -147,23 +162,38 @@ function Profile() {
   const [ruleError, setRuleError] = useState("");
   const [selling, setSelling] = useState<string | null>(null);
 
-  const rev = useMemo(() => reversedIds(L.entries), [L.entries]);
+  // Statement, balance, packages and attendance: the database for real centers, the in-browser ledger in the
+  // demo (src/lib/money/hooks.ts); unsaved payments and sales show at once, marked as saving.
+  const writes = useMoneyWrites();
+  const statement = useStudentEntries(id);
+  const balances = useBalances([id]);
+  const packageLeft = usePackageLeft([id]);
+  const history = useSessions({
+    from: "2000-01-01",
+    to: todayIso(),
+    studentCode: id,
+    classCodes: s?.classIds,
+  });
   const mine = useMemo(
     () =>
-      L.entries
-        .filter((x) => x.studentId === id)
-        .sort((a, z) => z.date.localeCompare(a.date) || z.id.localeCompare(a.id)),
-    [L.entries, id],
+      [...(statement.data ?? [])].sort(
+        (a, z) =>
+          z.date.localeCompare(a.date) ||
+          z.enteredAt.localeCompare(a.enteredAt) ||
+          z.id.localeCompare(a.id),
+      ),
+    [statement.data],
   );
+  const rev = useMemo(() => reversedIds(mine), [mine]);
   const attendance = useMemo(
     () =>
-      Object.values(L.sessions)
+      Object.values(history.data?.sessions ?? {})
         .filter(
           (r) => r.marks[id] !== undefined || (s?.classIds.includes(r.classId) && r.finalized),
         )
         .sort((a, z) => z.date.localeCompare(a.date))
         .slice(0, 40),
-    [L.sessions, id, s],
+    [history.data, id, s],
   );
 
   if (!s) {
@@ -202,7 +232,7 @@ function Profile() {
   const paid = mine
     .filter((x) => x.type === "Payment" && displayStatus(x, rev) === "Completed")
     .reduce((a, x) => a + x.amount, 0);
-  const balance = balancesAsOf(L.entries, todayIso()).get(id) ?? 0;
+  const balance = balances.data?.get(id) ?? 0;
   const typeLabel = (x: LedgerEntry) =>
     x.type === "Charge"
       ? x.packageSessions
@@ -225,7 +255,7 @@ function Profile() {
     .map((cid) => {
       const c = L.classById(cid)!;
       const { rule, source } = L.ruleFor(s.id, cid);
-      const left = rule.kind === "package" ? packageRemaining(L.entries, s.id, cid) : 0;
+      const left = rule.kind === "package" ? (packageLeft.data?.get(`${s.id}|${cid}`) ?? 0) : 0;
       return { cid, c, rule, source, left };
     });
   const packages = enrollments.filter((e) => e.rule.kind === "package");
@@ -321,7 +351,7 @@ function Profile() {
               icon={Wallet}
               tone={owes ? "negative" : credit ? "positive" : "neutral"}
               label={t("Balance today")}
-              demo
+              demo={writes.local}
               value={<Money value={Math.abs(balance)} />}
               hint={t(owes ? "Owing" : credit ? "Credit" : "Settled")}
             />
@@ -329,7 +359,7 @@ function Profile() {
               icon={Banknote}
               tone="positive"
               label={t("Total paid")}
-              demo
+              demo={writes.local}
               value={<Money value={paid} />}
               hint={t("Completed payments")}
             />
@@ -337,7 +367,7 @@ function Profile() {
               icon={CalendarCheck}
               tone="lavender"
               label={t("Attendance")}
-              demo
+              demo={writes.local}
               value={presentPct === null ? "—" : <bdi>{formatPercent(presentPct, lang)}</bdi>}
               hint={
                 marked.length
@@ -423,6 +453,7 @@ function Profile() {
             >
               <TxnList
                 rows={mine.slice(0, 5)}
+                all={mine}
                 label={typeLabel}
                 rev={rev}
                 studentId={s.id}
@@ -567,7 +598,7 @@ function Profile() {
                 </div>
               }
             >
-              <TxnList rows={mine} label={typeLabel} rev={rev} studentId={s.id} />
+              <TxnList rows={mine} all={mine} label={typeLabel} rev={rev} studentId={s.id} />
             </Panel>
           </TabsContent>
 
@@ -691,7 +722,9 @@ function Profile() {
             </DialogTitle>
             <DialogDescription>
               {t(
-                "Applies to future finalized sessions for this student only. Posted charges are not recalculated. Demo only, not saved.",
+                L.persistedCatalog
+                  ? "Applies to future finalized sessions for this student only. Posted charges are not recalculated."
+                  : "Applies to future finalized sessions for this student only. Posted charges are not recalculated. Demo only, not saved.",
               )}
             </DialogDescription>
           </DialogHeader>
@@ -774,7 +807,9 @@ function Profile() {
                     </AlertDialogTitle>
                     <AlertDialogDescription>
                       {t(
-                        "Charges {amount} for {n} sessions to this student's balance. Record the payment separately. Demo only, not saved.",
+                        writes.local
+                          ? "Charges {amount} for {n} sessions to this student's balance. Record the payment separately. Demo only, not saved."
+                          : "Charges {amount} for {n} sessions to this student's balance. Record the payment separately.",
                         {
                           amount: ruleSummary(r, t, lang).split(" · ")[0] ?? "",
                           n: fmtNum(r.sessions, lang),
@@ -786,8 +821,16 @@ function Profile() {
                     <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
                     <AlertDialogAction
                       onClick={() => {
-                        const e = L.sellPackage(s.id, selling);
-                        toast.success(t("Package charge {id} added to demo data", { id: e.id }));
+                        try {
+                          const e = writes.sellPackage(s.id, selling);
+                          toast.success(
+                            writes.local
+                              ? t("Package charge {id} added to demo data", { id: e.id })
+                              : t("Package charge added. Saving…"),
+                          );
+                        } catch (err) {
+                          toast.error(t(errorMessage(err, "Could not sell the package.")));
+                        }
                         setSelling(null);
                       }}
                     >
@@ -940,26 +983,28 @@ const entryMeta: Record<LedgerEntry["type"], [typeof Wallet, Tone]> = {
 function TxnList({
   rows,
   label,
+  all,
   rev,
   studentId,
   compact = false,
 }: {
   rows: LedgerEntry[];
   label: (x: LedgerEntry) => string;
+  /** The whole statement, for the balance after each entry. */
+  all: LedgerEntry[];
   rev: Set<string>;
   studentId: string;
   compact?: boolean;
 }) {
   const { classById } = useLedger();
   const { t, lang } = useI18n();
-  const { entries } = useLedger();
   if (rows.length === 0)
     return <EmptyState icon={Receipt} title={t("No transactions yet")} compact />;
   return (
     <ol className="relative">
       {rows.map((entry, i) => {
         const status = displayStatus(entry, rev);
-        const context = balancesAsOf(entries, entry.date).get(studentId) ?? 0;
+        const context = balancesAsOf(all, entry.date).get(studentId) ?? 0;
         const replacement = rows.find((item) => item.replacesId === entry.id);
         const reversal = rows.find((item) => item.reversesId === entry.id);
         const [EIcon, tone] = entryMeta[entry.type];
@@ -995,9 +1040,12 @@ function TxnList({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="break-words text-sm font-medium">{label(entry)}</span>
-                    {status !== "Completed" && (
-                      <Pill tone={status === "Pending" ? "warning" : "neutral"}>{t(status)}</Pill>
-                    )}
+                    {status !== "Completed" && <Pill tone="neutral">{t(status)}</Pill>}
+                    <SaveBadge
+                      state={(entry as ViewEntry).saveState}
+                      saveKey={(entry as ViewEntry).saveKey}
+                      error={(entry as ViewEntry).saveError}
+                    />
                   </div>
                   <div className="mt-0.5 break-words text-xs text-muted-foreground">
                     <bdi dir="ltr">{entry.id}</bdi> · {shortDateL(entry.date, lang)} ·{" "}

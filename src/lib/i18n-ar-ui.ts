@@ -1,5 +1,68 @@
 /** Arabic strings introduced by the 2026 redesign. Keys are the English text. */
 export const arUi: Record<string, string> = {
+  "Applies to future finalized sessions for this student only. Posted charges are not recalculated.":
+    "بتتطبق على الحصص اللي هتتقفل بعد كده للطالب ده بس. الرسوم اللي اتسجلت ما بتتحسبش تاني.",
+  "Attendance %": "الحضور %",
+  "Attendance charges change with the attendance, not here.":
+    "رسوم الحضور بتتغير من الحضور نفسه، مش من هنا.",
+  "Change recorded": "التغيير اتسجل",
+  "Charges {amount} for {n} sessions to this student's balance. Record the payment separately.":
+    "بيسجل {amount} لـ {n} حصص على حساب الطالب. سجّل الدفع لوحده.",
+  "Correction recorded": "التصحيح اتسجل",
+  "Could not finalize the session.": "ماقدرناش نقفل الحصة.",
+  "Could not load attendance.": "ماقدرناش نحمّل الحضور.",
+  "Could not load balances.": "ماقدرناش نحمّل الأرصدة.",
+  "Could not load packages.": "ماقدرناش نحمّل الباقات.",
+  "Could not load teacher payables.": "ماقدرناش نحمّل مستحقات المدرسين.",
+  "Could not load the figures.": "ماقدرناش نحمّل الأرقام.",
+  "Could not load the ledger.": "ماقدرناش نحمّل الدفتر.",
+  "Could not save attendance.": "ماقدرناش نحفظ الحضور.",
+  "Could not save the change.": "ماقدرناش نحفظ التغيير.",
+  "Could not save the correction.": "ماقدرناش نحفظ التصحيح.",
+  "Could not save the payment.": "ماقدرناش نحفظ الدفعة.",
+  "Could not save. Check the connection.": "ماتحفظش. اتأكد من النت.",
+  "Could not sell the package.": "ماقدرناش نبيع الباقة.",
+  "Every figure is read from the ledger; a reversal counts on its own date":
+    "كل رقم من الدفتر؛ والإلغاء بيتحسب في يومه",
+  "Finalized by {name}": "اتقفلت بواسطة {name}",
+  "Finalized · saving…": "اتقفلت · جاري الحفظ…",
+  "Keeps the student, method and reference; dated today":
+    "نفس الطالب وطريقة الدفع والمرجع؛ بتاريخ النهارده",
+  "Not saved yet": "لسه ماتحفظش",
+  "On finalize: {c} charges, {u} package sessions": "عند القفل: {c} رسوم، {u} حصص من الباقة",
+  "Package charge added. Saving…": "رسوم الباقة اتضافت. جاري الحفظ…",
+  "Payment recorded": "الدفعة اتسجلت",
+  Retry: "حاول تاني",
+  "Save payment": "احفظ الدفعة",
+  "Saved to your center's ledger, dated today. A wrong entry is corrected with a reversal, never edited.":
+    "بيتحفظ في دفتر السنتر بتاريخ النهارده. القيد الغلط بيتصلح بإلغاء، عمره ما بيتعدّل.",
+  "Saving {n} changes…": "جاري حفظ {n} تغييرات…",
+  "Session finalized": "الحصة اتقفلت",
+  "Still loading. Try again in a moment.": "لسه بيحمّل. جرّب كمان شوية.",
+  "Student and enrollments saved.": "الطالب والاشتراكات اتحفظوا.",
+  "Students, classes, payments and attendance are saved as you work. Money is never edited: corrections are reversals with a reason.":
+    "الطلاب والمجموعات والمدفوعات والحضور بيتحفظوا وانت شغال. الفلوس عمرها ما بتتعدّل: التصحيح بيكون إلغاء بسبب.",
+  "Switch in with your PIN first.": "ادخل برقمك السري الأول.",
+  "The original stays unchanged. A reversal with your reason is added today, so the history shows what happened.":
+    "القيد الأصلي زي ما هو. بيتضاف النهارده إلغاء بالسبب، فالسجل يوضح اللي حصل.",
+  "The status is unchanged.": "الحالة زي ما هي.",
+  "The student, their classes and billing rules are saved to your center.":
+    "الطالب ومجموعاته وقواعد الحساب بتاعته اتحفظوا في السنتر.",
+  "This enrollment is not on a package": "الاشتراك ده مش بباقة",
+  "This entry is already reversed.": "القيد ده اتلغى قبل كده.",
+  "This entry is not saved yet.": "القيد ده لسه ماتحفظش.",
+  "This form was already saved with different details. Close it and try again.":
+    "الفورم ده اتحفظ قبل كده ببيانات تانية. اقفله وجرّب تاني.",
+  "This session is already approved.": "الحصة دي اتقفلت قبل كده.",
+  "This session is approved; change attendance with a reason.":
+    "الحصة دي اتقفلت؛ غيّر الحضور بسبب.",
+  "{c} charges and {u} package sessions will be posted. Saving…":
+    "هيتسجل {c} رسوم و{u} حصص من الباقة. جاري الحفظ…",
+  "{n} changes not saved yet": "{n} تغييرات لسه ماتحفظتش",
+  Wallet: "محفظة",
+  "Students owing": "طلاب عليهم فلوس",
+  "Reversed · already deducted": "ملغى · اتخصم بالفعل",
+  "{n} reversals · already deducted": "{n} إلغاء · اتخصم بالفعل",
   // Shell
   "Daily operations": "العمليات اليومية",
   "Back office": "الإدارة الخلفية",
@@ -90,7 +153,7 @@ export const arUi: Record<string, string> = {
   "Revenue analytics": "تحليلات الإيرادات",
   "Billed revenue against gross collections, by month":
     "الإيرادات المفوترة مقابل إجمالي التحصيل، حسب الشهر",
-  "Completed payments only": "المدفوعات المكتملة فقط",
+  "Payments minus reversals": "المدفوعات ناقص الملغى",
   "After refunds of": "بعد استرداد",
   "Not counted": "غير محتسب",
   "Pending {p} · reversed {r}": "معلق {p} · ملغى {r}",
@@ -244,19 +307,17 @@ export const arUi: Record<string, string> = {
   "How these numbers are calculated": "كيف تُحسب هذه الأرقام",
   "Every figure follows the month and branch selected above. A month in progress runs to today and is compared with the same days of the previous month.":
     "كل رقم يتبع الشهر والفرع المحددين أعلاه. الشهر الجاري يُحتسب حتى اليوم ويُقارن بالأيام نفسها من الشهر السابق.",
-  "Tuition charges issued in the period, before discounts.":
-    "رسوم الدراسة الصادرة في الفترة قبل الخصومات.",
+  "Tuition charges issued in the period, before discounts, minus charges reversed in it.":
+    "رسوم الدراسة الصادرة في الفترة قبل الخصومات، ناقص الرسوم اللي اتلغت فيها.",
   "Reductions granted on charges (e.g. sibling discount). Net billed = billed revenue − discounts.":
     "تخفيضات على الرسوم (مثل خصم الإخوة). صافي المفوتر = الإيرادات المفوترة − الخصومات.",
-  "Completed payments dated in the period. Pending and reversed payments are not included.":
-    "المدفوعات المكتملة المؤرخة في الفترة. لا تشمل المدفوعات المعلقة أو الملغاة.",
-  "Completed money returned to students in the period.":
-    "المبالغ المكتملة المردودة للطلاب في الفترة.",
+  "Payments dated in the period, minus payments reversed in it.":
+    "المدفوعات المؤرخة في الفترة، ناقص المدفوعات اللي اتلغت فيها.",
+  "Money returned to students in the period, minus refunds reversed in it.":
+    "الفلوس اللي رجعت للطلاب في الفترة، ناقص المرتجعات اللي اتلغت فيها.",
   "Gross collections − refunds.": "إجمالي التحصيل − المرتجعات.",
-  "Payments awaiting confirmation (e.g. bank transfer not yet cleared). Shown separately; not collected and not applied to balances.":
-    "مدفوعات بانتظار التأكيد (مثل تحويل بنكي لم يُقيَّد بعد). تظهر منفصلة؛ لا تُحتسب تحصيلًا ولا تُطبَّق على الأرصدة.",
-  "Transactions cancelled by a reversal record with a reason. Excluded from every total; both records stay in the history.":
-    "معاملات أُلغيت بقيد إلغاء مع سبب. مستبعدة من كل الإجماليات؛ ويبقى القيدان في السجل.",
+  "Reversals recorded in the period, each with a reason. A reversal counts on its own date and is already deducted from the figures above, so earlier months never change. Both records stay in the history.":
+    "قيود الإلغاء المسجلة في الفترة، كل واحد بسببه. الإلغاء بيتحسب في يومه ومخصوم بالفعل من الأرقام اللي فوق، فالشهور اللي فاتت ما بتتغيرش. والقيدين بيفضلوا في السجل.",
   "Sum of what students owe at the end of the period: charges − discounts − payments + refunds, where positive.":
     "مجموع ما يدين به الطلاب في نهاية الفترة: الرسوم − الخصومات − المدفوعات + المرتجعات، حيث يكون موجبًا.",
   "Credit students have paid ahead, at the end of the period (the same formula, where negative).":

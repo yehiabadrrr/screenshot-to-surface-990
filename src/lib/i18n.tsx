@@ -91,16 +91,25 @@ const Ctx = createContext<{
   preferArabic: () => void;
   t: (k: string, v?: Record<string, string | number>) => string;
 }>({
-  lang: "en",
+  lang: "ar",
   setLang: () => {},
   preferArabic: () => {},
   t: (k) => k,
 });
 
+/** Applies a saved English choice to <html> before the first paint (the server renders Arabic, right to left). */
+export const langBootScript = `(function(){try{if(localStorage.getItem("centeros-lang")==="en"){var h=document.documentElement;h.lang="en";h.dir="ltr"}}catch(e){}})();`;
+
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>("en");
+  // Arabic is the default (and what the server HTML is rendered in); English is a per-person choice.
+  const [lang, setLangState] = useState<Lang>("ar");
   useEffect(() => {
-    const saved = localStorage.getItem("centeros-lang");
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem("centeros-lang");
+    } catch {
+      /* no stored choice: stay in Arabic */
+    }
     if (saved === "ar" || saved === "en") setLangState(saved);
   }, []);
   useEffect(() => {

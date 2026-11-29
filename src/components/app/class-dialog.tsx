@@ -19,8 +19,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { RuleEditor, ruleIsValid } from "./rule-editor";
-import type { BillingRule } from "@/lib/billing";
-import { WEEKDAYS } from "@/lib/billing";
+import type { BillingRule } from "@/lib/money-engine";
+import { WEEKDAYS } from "@/lib/schedule";
 import { pounds } from "@/lib/money";
 import { useCenter } from "@/lib/center-context";
 import { useI18n } from "@/lib/i18n";

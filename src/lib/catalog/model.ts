@@ -3,10 +3,9 @@
  * and the billing engine use (Teacher, ClassItem, BillingRule). Class ids in the UI are class codes (C-101),
  * like student ids are student codes; database uuids stay inside the catalog maps.
  */
-import type { BillingRule } from "@/lib/billing";
-import { WEEKDAYS } from "@/lib/billing";
+import type { BillingRule, CompensationModel } from "@/lib/money-engine";
+import { WEEKDAYS } from "@/lib/schedule";
 import type { ClassItem, Teacher } from "@/lib/data";
-import type { CompensationModel } from "@/lib/finance";
 import type {
   BranchRow,
   ClassRow,

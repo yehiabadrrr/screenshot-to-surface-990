@@ -48,16 +48,16 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  classWeekdays,
-  weekdayOf,
   sessionIdFor,
   sessionOutcome,
   packageRemaining,
   linkedEntry,
   type AttendanceStatus,
   type Mark,
-} from "@/lib/billing";
+} from "@/lib/money-engine";
+import { classWeekdays, weekdayOf } from "@/lib/schedule";
 import { useLedger, todayIso, teacherActorsOf } from "@/lib/ledger-store";
+import { useMoneyWrites, usePackageLeft, useSessions } from "@/lib/money/hooks";
 import { useI18n } from "@/lib/i18n";
 import { egp } from "@/lib/format";
 import {
@@ -115,7 +115,8 @@ function AttendancePage() {
   const search = Route.useSearch();
   const { t, lang } = useI18n();
   const L = useLedger();
-  const { actor, setActor, entries, currentUser: CURRENT_USER, classes, teacherById } = L;
+  const { actor, setActor, currentUser: CURRENT_USER, classes, teacherById } = L;
+  const writes = useMoneyWrites();
   const teacherActors = teacherActorsOf(L.teachers);
   // The "Viewing as" preview exists only in the public demo. Signed-in teachers and assistants see their own
   // classes because the database (RLS) returns only those.
@@ -139,7 +140,11 @@ function AttendancePage() {
 
   const cls = classes.find((c) => c.id === classId);
   const sid = cls ? sessionIdFor(cls.id, date) : "";
-  const rec = L.sessions[sid];
+  // The day's sessions with marks and what approval posted. Real centers: live, so marks from another device
+  // (one row per student) appear without overwriting this one's.
+  const day = useSessions({ from: date, to: date, withPostings: true, live: true });
+  const rec = day.data?.sessions[sid];
+  const postings = day.data?.postings ?? [];
   const marks = rec?.marks ?? {};
   const finalized = rec?.finalized;
   const roster = useMemo(
@@ -151,13 +156,15 @@ function AttendancePage() {
         : [],
     [L.students, cls, date],
   );
+  const packageLeft = usePackageLeft(roster.map((s) => s.id));
   const rows = useMemo(
     () =>
       roster.flatMap((s) => {
         if (!cls) return [];
         const { rule, source } = L.ruleFor(s.id, cls.id);
-        const remaining = rule.kind === "package" ? packageRemaining(entries, s.id, cls.id) : 0;
-        const posted = finalized ? linkedEntry(entries, sid, s.id) : undefined;
+        const remaining =
+          rule.kind === "package" ? (packageLeft.data?.get(`${s.id}|${cls.id}`) ?? 0) : 0;
+        const posted = finalized ? linkedEntry(postings, sid, s.id) : undefined;
         return [
           {
             s,
@@ -169,7 +176,7 @@ function AttendancePage() {
           },
         ];
       }),
-    [roster, L, cls, entries, finalized, sid, marks],
+    [roster, L, cls, postings, packageLeft.data, finalized, sid, marks],
   );
 
   if (!cls) {
@@ -197,7 +204,13 @@ function AttendancePage() {
 
   const tap = (studentId: string, v: AttendanceStatus) => {
     if (!finalized) {
-      L.setMark(cls.id, date, studentId, marks[studentId] === v ? undefined : v);
+      try {
+        writes.setMarks(cls.id, date, {
+          [studentId]: marks[studentId] === v ? undefined : v,
+        });
+      } catch (e) {
+        toast.error(t(e instanceof Error ? e.message : String(e)));
+      }
       return;
     }
     if (marks[studentId] === v) return;
@@ -207,7 +220,17 @@ function AttendancePage() {
   };
   const doFinalize = () => {
     try {
-      const { created } = L.finalize(cls.id, date);
+      const { created } = writes.approve(cls.id, date, rec?.uuid);
+      if (!writes.local) {
+        toast.success(t("Session finalized"), {
+          description: t("{c} charges and {u} package sessions will be posted. Saving…", {
+            c: fmtNum(willCharge, lang),
+            u: fmtNum(willUse, lang),
+          }),
+        });
+        setConfirmOpen(false);
+        return;
+      }
       const charges = created.filter((e) => e.type === "Charge").length;
       const uses = created.filter((e) => e.type === "PackageUse").length;
       toast.success(t("Session finalized in demo data"), {
@@ -407,15 +430,21 @@ function AttendancePage() {
                   size="sm"
                   variant="outline"
                   className="h-9"
-                  onClick={() =>
-                    L.setMarks(
-                      cls.id,
-                      date,
-                      Object.fromEntries(
-                        roster.filter((s) => !marks[s.id]).map((s) => [s.id, "Present" as const]),
-                      ),
-                    )
-                  }
+                  onClick={() => {
+                    try {
+                      // Only students nobody has marked yet, also on another device.
+                      writes.setMarks(
+                        cls.id,
+                        date,
+                        Object.fromEntries(
+                          roster.filter((s) => !marks[s.id]).map((s) => [s.id, "Present" as const]),
+                        ),
+                        { onlyUnmarked: true },
+                      );
+                    } catch (e) {
+                      toast.error(t(e instanceof Error ? e.message : String(e)));
+                    }
+                  }}
                   disabled={!unmarked}
                 >
                   <CheckCheck className="size-4 text-positive" />
@@ -603,12 +632,23 @@ function AttendancePage() {
               })}
             </div>
             <div className="truncate text-xs text-muted-foreground">
-              {finalized
-                ? t("Finalized · demo data, not saved")
-                : t("On finalize: {c} charges, {u} package sessions · demo only", {
-                    c: fmtNum(willCharge, lang),
-                    u: fmtNum(willUse, lang),
-                  })}
+              {writes.local
+                ? finalized
+                  ? t("Finalized · demo data, not saved")
+                  : t("On finalize: {c} charges, {u} package sessions · demo only", {
+                      c: fmtNum(willCharge, lang),
+                      u: fmtNum(willUse, lang),
+                    })
+                : rec?.saveState === "failed"
+                  ? t("Not saved yet")
+                  : finalized
+                    ? rec?.saveState
+                      ? t("Finalized · saving…")
+                      : t("Finalized by {name}", { name: finalized.by || "—" })
+                    : t("On finalize: {c} charges, {u} package sessions", {
+                        c: fmtNum(willCharge, lang),
+                        u: fmtNum(willUse, lang),
+                      })}
             </div>
           </div>
           <Button
@@ -671,7 +711,20 @@ function AttendancePage() {
                   return;
                 }
                 try {
-                  const a = L.amend(cls.id, date, amending.studentId, amending.to, reason);
+                  const a = writes.amend(
+                    cls.id,
+                    date,
+                    amending.studentId,
+                    marks[amending.studentId],
+                    amending.to!,
+                    reason,
+                    rec?.uuid,
+                  );
+                  if (!a) {
+                    toast.success(t("Change recorded"), { description: t("Saving…") });
+                    setAmending(null);
+                    return;
+                  }
                   toast.success(t("Adjustment added to demo data"), {
                     description:
                       a.reversalId || a.createdId

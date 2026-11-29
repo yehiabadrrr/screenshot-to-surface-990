@@ -8,7 +8,7 @@ import {
   setClassRule,
   setEnrollmentRule,
 } from "@/lib/api/catalog";
-import type { BillingRule } from "@/lib/billing";
+import type { BillingRule } from "@/lib/money-engine";
 import type { CatalogActions } from "@/lib/ledger-store";
 import { studentKeys } from "@/lib/students/queries";
 import type { SaveClassInput, SaveTeacherInput } from "./schema";

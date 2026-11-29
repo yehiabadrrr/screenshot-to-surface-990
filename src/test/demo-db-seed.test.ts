@@ -1,13 +1,13 @@
 // @vitest-environment node
 /**
  * supabase/seed.sql is generated from the demo data and must load on top of every migration. Its balances must
- * equal the app's own ledger engine (src/lib/ledger.ts) for every Demo Center student.
+ * equal the app's money engine (src/lib/money-engine.ts) for every Demo Center student.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { balancesAsOf, reversedIds } from "@/lib/ledger";
+import { balancesAsOf, reversedIds } from "@/lib/money-engine";
 import { classes, students, teachers } from "@/lib/data";
 import { DEMO_CENTER_ID } from "@/lib/demo-seed";
 import { SUPABASE_DIR, supabaseLikeDb } from "./pglite-supabase";
@@ -77,7 +77,7 @@ describe("Demo Center seed (supabase/seed.sql)", () => {
   });
 
   it("agrees with the app's ledger engine to the piastre for every demo student", async () => {
-    // The app's calculation (src/lib/ledger.ts): completed, non-reversed entries; money in integer piastres.
+    // All-time totals, non-reversed entries (equal to netting reversals on their own date); integer piastres.
     const rev = reversedIds(seededEntries);
     const expected = new Map<string, Totals>();
     for (const e of seededEntries) {

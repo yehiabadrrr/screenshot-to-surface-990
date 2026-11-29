@@ -57,9 +57,22 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { RecordPaymentDialog } from "@/components/app/record-payment";
-import { METHODS, displayStatus, reversedIds, type LedgerEntry, type Method } from "@/lib/ledger";
+import {
+  METHODS,
+  displayStatus,
+  reversedIds,
+  type LedgerEntry,
+  type Method,
+} from "@/lib/money-engine";
 import { useLedger, monthLabel } from "@/lib/ledger-store";
 import { useFinance } from "@/lib/use-finance";
+import {
+  useLedgerExport,
+  useLedgerPage,
+  type LedgerPageQuery,
+  type ViewEntry,
+} from "@/lib/money/hooks";
+import { LoadError, SaveBadge } from "@/components/app/unsaved";
 import { egp, formatPercent } from "@/lib/format";
 import { fmtNum, noteText, shortDateL } from "@/lib/l10n";
 import { useI18n } from "@/lib/i18n";
@@ -81,7 +94,7 @@ const methodColor: Record<Method, string> = {
   InstaPay: "bg-chart-1",
   Fawry: "bg-chart-4",
   "Bank transfer": "bg-chart-3",
-  Other: "bg-muted-foreground",
+  Wallet: "bg-muted-foreground",
 };
 const typeMeta: Record<string, [typeof Wallet, Tone]> = {
   Payment: [Wallet, "positive"],
@@ -95,38 +108,31 @@ const typeLabel = (type: string) => (type === "PackageUse" ? "Package session us
 
 function FinancePage() {
   const { t, lang } = useI18n();
-  const { entries, students, filter, period, branch } = useLedger();
+  const { students, filter, period, branch } = useLedger();
   const studentMap = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
-  const { current: c, payables } = useFinance();
+  const fin = useFinance();
+  const { current: c, payables } = fin;
   const partial = usePartialPeriod();
   const [method, setMethod] = useState("all");
   const [type, setType] = useState<string>("all");
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(0);
   const [correcting, setCorrecting] = useState<LedgerEntry | null>(null);
-  const rev = useMemo(() => reversedIds(entries), [entries]);
-
-  const rows = useMemo(
-    () =>
-      entries
-        .filter(
-          (e) =>
-            e.type !== "Charge" &&
-            e.date >= filter.from &&
-            e.date <= filter.to &&
-            (filter.branch === "all" || e.branch === filter.branch),
-        )
-        .filter(
-          (e) =>
-            (method === "all" || e.method === method) &&
-            (type === "all" || e.type === type) &&
-            (status === "all" || displayStatus(e, rev) === status),
-        )
-        .sort((a, z) => z.date.localeCompare(a.date) || z.enteredAt.localeCompare(a.enteredAt)),
-    [entries, filter, method, type, status, rev],
-  );
-  const view = rows.slice(page * PAGE, page * PAGE + PAGE);
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  // One page of the period's transactions, filtered and paged in the database for real centers; unsaved
+  // payments and corrections lead the first page.
+  const ledgerPage = useLedgerPage({
+    filter,
+    type: type as LedgerPageQuery["type"],
+    status: status as LedgerPageQuery["status"],
+    method: method as LedgerPageQuery["method"],
+    page,
+    pageSize: PAGE,
+  });
+  const exportLines = useLedgerExport();
+  const view: ViewEntry[] = ledgerPage.data?.rows ?? [];
+  const total = ledgerPage.data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  const statusOf = (x: ViewEntry) => (x.isReversed ? "Reversed" : "Completed");
   const methodTotal = c.byMethod.reduce((s, b) => s + b.amount, 0);
   const reconciles = Math.abs(methodTotal - c.grossCollections) < 0.005;
   const set = (f: (v: string) => void) => (v: string) => {
@@ -157,7 +163,8 @@ function FinancePage() {
             </div>
             <Button
               variant="outline"
-              onClick={() =>
+              onClick={async () => {
+                const rows = await exportLines(filter);
                 downloadCsv(`transactions-${period}.csv`, [
                   [
                     "ID",
@@ -189,12 +196,12 @@ function FinancePage() {
                     x.reason ?? "",
                     x.reversesId ?? "",
                     x.replacesId ?? "",
-                    displayStatus(x, rev),
+                    statusOf(x),
                     x.enteredBy,
                     x.enteredAt,
                   ]),
-                ])
-              }
+                ]);
+              }}
             >
               <Download className="size-4" />
               {t("Export")}
@@ -209,6 +216,10 @@ function FinancePage() {
             />
           </>
         }
+      />
+      <LoadError
+        error={fin.error ?? ledgerPage.error}
+        retry={() => (fin.refetch(), ledgerPage.refetch())}
       />
 
       {/* Headline figures */}
@@ -228,7 +239,7 @@ function FinancePage() {
           tone="positive"
           label={t("Gross collections")}
           value={<Money value={c.grossCollections} />}
-          hint={t("Completed payments only")}
+          hint={t("Payments minus reversals")}
           meter={
             c.netBilled > 0
               ? {
@@ -268,9 +279,7 @@ function FinancePage() {
         <Panel
           className="xl:col-span-2"
           title={t("Collections reconciliation")}
-          subtitle={t(
-            "Every figure is read from the ledger; pending and reversed entries never count",
-          )}
+          subtitle={t("Every figure is read from the ledger; a reversal counts on its own date")}
           icon={ArrowLeftRight}
           action={
             reconciles ? (
@@ -342,18 +351,10 @@ function FinancePage() {
                 ))}
             </div>
           </div>
-          <div className="mt-4 grid gap-2 border-t pt-4 text-xs sm:grid-cols-2">
-            <div className="flex items-center gap-2 rounded-lg bg-warning-soft px-3 py-2">
-              <Hourglass className="size-4 shrink-0 text-warning" />
-              <span className="min-w-0 flex-1">{t("Pending · not counted")}</span>
-              <b className="font-medium num">
-                <Money value={c.pending} />
-              </b>
-              <span className="text-muted-foreground num">({fmtNum(c.pendingCount, lang)})</span>
-            </div>
+          <div className="mt-4 grid gap-2 border-t pt-4 text-xs">
             <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2">
               <RotateCcw className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1">{t("Reversed · not counted")}</span>
+              <span className="min-w-0 flex-1">{t("Reversed · already deducted")}</span>
               <b className="font-medium num">
                 <Money value={c.reversed} />
               </b>
@@ -424,7 +425,7 @@ function FinancePage() {
       </div>
 
       {/* Secondary figures */}
-      <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <MiniStat
           tone="lavender"
           icon={BadgePercent}
@@ -440,18 +441,11 @@ function FinancePage() {
           hint={t("Paid back to students")}
         />
         <MiniStat
-          tone="warning"
-          icon={Hourglass}
-          label={t("Pending")}
-          value={<Money value={c.pending} />}
-          hint={t("{n} payments · not counted", { n: fmtNum(c.pendingCount, lang) })}
-        />
-        <MiniStat
           tone="neutral"
           icon={RotateCcw}
           label={t("Reversed")}
           value={<Money value={c.reversed} />}
-          hint={t("{n} entries · not counted", { n: fmtNum(c.reversedCount, lang) })}
+          hint={t("{n} reversals · already deducted", { n: fmtNum(c.reversedCount, lang) })}
         />
         <MiniStat
           tone="positive"
@@ -475,9 +469,7 @@ function FinancePage() {
           <div>
             <h2 className="text-section-title font-medium">
               {t("Transactions")}{" "}
-              <span className="font-normal text-muted-foreground num">
-                · {fmtNum(rows.length, lang)}
-              </span>
+              <span className="font-normal text-muted-foreground num">· {fmtNum(total, lang)}</span>
             </h2>
             <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
               <Lock className="size-3" />
@@ -512,7 +504,7 @@ function FinancePage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {["all", "Completed", "Pending", "Reversed"].map((x) => (
+                {["all", "Completed", "Reversed"].map((x) => (
                   <SelectItem key={x} value={x}>
                     {x === "all" ? t("All statuses") : t(x)}
                   </SelectItem>
@@ -587,8 +579,8 @@ function FinancePage() {
             </thead>
             <tbody className="divide-y">
               {view.map((x) => {
-                const st = displayStatus(x, rev);
-                const canCorrect = st === "Completed" && x.type !== "Reversal";
+                const st = statusOf(x);
+                const canCorrect = st === "Completed" && x.type !== "Reversal" && !x.saveState;
                 const [TIcon, tone] = typeMeta[x.type] ?? [Receipt, "neutral" as Tone];
                 return (
                   <tr
@@ -678,14 +670,13 @@ function FinancePage() {
                       <bdi>{t(x.enteredBy)}</bdi>
                     </td>
                     <td className="px-3">
-                      <Pill
-                        tone={
-                          st === "Completed" ? "positive" : st === "Pending" ? "warning" : "neutral"
-                        }
-                        dot
-                      >
-                        {t(st)}
-                      </Pill>
+                      {x.saveState ? (
+                        <SaveBadge state={x.saveState} saveKey={x.saveKey} error={x.saveError} />
+                      ) : (
+                        <Pill tone={st === "Completed" ? "positive" : "neutral"} dot>
+                          {t(st)}
+                        </Pill>
+                      )}
                     </td>
                     <td
                       className={cn(
@@ -746,8 +737,8 @@ function FinancePage() {
         {/* Mobile list */}
         <ul className="divide-y md:hidden">
           {view.map((x) => {
-            const st = displayStatus(x, rev);
-            const canCorrect = st === "Completed" && x.type !== "Reversal";
+            const st = statusOf(x);
+            const canCorrect = st === "Completed" && x.type !== "Reversal" && !x.saveState;
             return (
               <li
                 key={x.id}
@@ -765,14 +756,13 @@ function FinancePage() {
                     {x.method ? ` · ${t(x.method)}` : ""} · {shortDateL(x.date, lang)}
                   </div>
                   <div className="mt-1.5">
-                    <Pill
-                      tone={
-                        st === "Completed" ? "positive" : st === "Pending" ? "warning" : "neutral"
-                      }
-                      dot
-                    >
-                      {t(st)}
-                    </Pill>
+                    {x.saveState ? (
+                      <SaveBadge state={x.saveState} saveKey={x.saveKey} error={x.saveError} />
+                    ) : (
+                      <Pill tone={st === "Completed" ? "positive" : "neutral"} dot>
+                        {t(st)}
+                      </Pill>
+                    )}
                   </div>
                 </div>
                 <div
@@ -817,9 +807,9 @@ function FinancePage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3 text-xs text-muted-foreground">
           <span>
             {t("Showing {a}–{b} of {n}", {
-              a: fmtNum(rows.length ? page * PAGE + 1 : 0, lang),
-              b: fmtNum(Math.min(rows.length, page * PAGE + PAGE), lang),
-              n: fmtNum(rows.length, lang),
+              a: fmtNum(total ? page * PAGE + 1 : 0, lang),
+              b: fmtNum(Math.min(total, page * PAGE + PAGE), lang),
+              n: fmtNum(total, lang),
             })}
           </span>
           <div className="flex items-center gap-1">
@@ -841,7 +831,7 @@ function FinancePage() {
               variant="outline"
               className="size-8"
               aria-label={t("Next")}
-              disabled={(page + 1) * PAGE >= rows.length}
+              disabled={(page + 1) * PAGE >= total}
               onClick={() => setPage(page + 1)}
             >
               <ChevronRight className="rtl:-scale-x-100" />

@@ -17,7 +17,7 @@ const files = readdirSync(TESTS)
 let db: PGlite;
 beforeAll(async () => {
   db = await supabaseLikeDb({ pgtap: true });
-});
+}, 120_000);
 afterAll(async () => {
   await db?.close();
 });

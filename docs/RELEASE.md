@@ -76,20 +76,23 @@ npx.cmd --yes supabase@2 db dump --linked -f backups\prod-schema-YYYYMMDD.sql
 npx.cmd --yes supabase@2 db dump --linked --data-only -f backups\prod-data-YYYYMMDD.sql
 ```
 
-Keep `backups\` out of git (it holds customer data) and somewhere safe. On a paid plan, also check that the
-dashboard shows a recent daily backup (Database → Backups).
+Keep `backups\` out of git (it holds customer data) and somewhere safe.
 
-`db dump` runs `pg_dump` in Docker. Without Docker (as on the owner's Windows machine), export every public table
-and the schema objects with read-only queries instead, one file each:
+**From step 4 on, production holds real money, and only a full backup will do.** The JSON export used for steps 2
+and 3 (read-only `select *` per table) is no longer accepted: it misses `auth.users`, sequences and the exact
+schema, and cannot be restored with one command. Use one of these, and stop if none is available:
 
-```powershell
-npx.cmd --yes supabase@2 db query --linked --output-format json "select * from public.students order by 1" > backups\prod-students-YYYYMMDD.json
-npx.cmd --yes supabase@2 db query --linked --output-format json "select schemaname, tablename, policyname, cmd, roles::text, qual, with_check from pg_policies where schemaname = 'public'" > backups\prod-policies-YYYYMMDD.json
-npx.cmd --yes supabase@2 db query --linked --output-format json "select p.proname, pg_get_functiondef(p.oid) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'" > backups\prod-functions-YYYYMMDD.json
-```
+1. **Docker installed**: the two `db dump` commands above (they run `pg_dump` in Docker). Also dump the auth
+   schema: `npx.cmd --yes supabase@2 db dump --linked --schema auth --data-only -f backups\prod-auth-YYYYMMDD.sql`.
+2. **Supabase's own backups** (Pro plan or higher): `npx.cmd --yes supabase@2 backups list --project-ref
+   woyazulvvgxilsawkved` must list a completed backup from the last 24 hours (or point-in-time recovery must be
+   on). An empty `backups` list, as on the free plan, does not count.
+3. **Native `pg_dump` 17** (PostgreSQL client tools, no Docker): the owner runs it against the session pooler
+   connection string from the dashboard (Connect → Session pooler) and types the database password at the prompt:
+   `pg_dump --format=custom --no-owner --file backups\prod-YYYYMMDD.dump "postgresql://postgres.woyazulvvgxilsawkved@<pooler-host>:5432/postgres"`.
 
-Repeat the first line for every table in `public` (list them from `information_schema.tables`) and for
-`supabase_migrations.schema_migrations`. This copy does not include `auth.users`.
+Check the backup before going on: the file is not empty, and `pg_restore --list` (option 3) or the dump's
+`CREATE TABLE public.ledger_entries` line (option 1) is there.
 
 ### 3.2 Check what will run
 
@@ -175,6 +178,45 @@ Record each production release here: date, migrations applied, who applied them,
 | --- | --- | --- | --- |
 | 2026-11-28 | `20261127090000` … `20261128130000` (7 migrations: step 2, schema v2) | yehiabadrrr, with Claude Code | Test project first: counts, 300 balances to the piastre, ledger UPDATE/DELETE refused. Production: read-only JSON backup (no Docker), history 11/11 in sync, 300 students unchanged, no `admin` left, 300 guardians, ledger UPDATE/DELETE/TRUNCATE refused. PR #1 merged as `3e7aa66` after CI; published in Lovable; smoke test: `/demo` and the signed-in console (Overview, Students, Classes, Teachers, Finance, Attendance, Settings) load. Not checked: creating a class and a teacher (no customer center in production). Checked on the test project on 28 November 2026 with step 3 (live suite and in the browser). |
 | 2026-11-28 | `20261128200000`, `20261128210000` (step 3: sign-in, invitations, devices, PINs) + production auth settings (anonymous sign-ins on, redirect URLs) | yehiabadrrr, with Claude Code | Test project first: both migrations, auth settings, live RLS suite 13/13 twice (one phone user per role in two centers; creating a teacher and a class included), browser walkthrough in Arabic at 375 px (code sign-in, onboarding, teacher + class, invitation link, PIN, device pairing, writes name the PIN person), Demo Center 12/18/300, ledger UPDATE/DELETE refused. Production: read-only JSON backup, history 13/13 in sync, 300 students unchanged, new tables and functions present, TRUNCATE on the ledger refused, `config push` changed exactly the 2 declared properties. PR #3 merged as `cea8335` after CI; published in Lovable. Smoke test found that Sign out froze the page (redirect loop); fixed in PR #4 and published. Live checks after the fix: `/demo` without sign-in; signed-in Overview, Students, Classes, Teachers, Settings, Attendance load; Sign out lands on `/login`; email sign-in by link works end to end. Not checked on production: creating a class and a teacher (only the read-only Demo Center exists there; checked on the test project). |
+
+### Step 4 (the console on real data), not released yet
+
+The first release that writes real money to production. In addition to sections 1–4:
+
+- **Backup first (3.1): a full backup only** (Docker `db dump`, a Supabase backup from the last 24 hours, or native
+  `pg_dump`). As of 29 November 2026 none is available: Docker is not installed and production lists no backups.
+- Pending migration: `20261129100000_step4_money_writes_read_models` (keyed money writes, `mark_attendance`,
+  `finance_summaries`, `ledger_lines`, `student_list`, `package_balances`, `student_attendance_rates`, realtime on
+  `attendance` and `sessions`; `approve_session`, `amend_attendance` and `sell_package` recreated with an optional
+  key; fixes `amend_attendance` posting nothing for unmarked → billable). Additive for data: no row changes.
+- Test project: `npm run test:rls-live` includes "two devices record payments and approve a session"; then by hand,
+  in Arabic at 375 px, on two browsers signed in to the same center: record a payment on one and see it on the
+  other after a refresh; mark different students in one session on both at once; finalize; turn the network off,
+  record a payment, see "not saved yet", turn it back on and Retry (one entry, not two).
+- After publishing: the header shows no "demo data" strip for real centers; `/demo` still opens without sign-in.
+
+Test project, 29 November 2026 (Claude Code, at the owner's request): `20261129100000` applied with `db push`,
+history 14/14 in sync; the five new write and read functions, `ledger_lines` and `student_list` present; realtime
+publication holds `attendance` and `sessions`; Demo Center 5,332 entries, 292 student balances totalling
+6,497,000 piastres (the engine's figure); ledger UPDATE/DELETE refused. `npm run test:rls-live` 14/14 on three runs
+(the first rerun found the two-device test changed the teacher fixture; fixed in the suite).
+Browser walkthrough (Chrome, signed in as RLS Owner A, Arabic): found that every money server function ran in the
+browser without the auth middleware, so real centers could load and save no money ("reading 'rpc'"); fixed in
+`e5c934d`. After the fix: Overview shows the center's figures from the database and reconciles; a payment recorded
+from a student profile saved as TX-30 and the balance moved from 400 to 250 EGP; the profile's tiles no longer say
+"demo". Attendance: the finalized session shows who approved it and the posted charges; changing a student from
+present to absent with a reason reversed INV-14 as TX-31, and the audit line now names it (fixed in `aa34cfb`).
+Finance: billed 700 (800 − the reversed 100), collections reconcile, the list pages in the database (1–20 of 23).
+Unsaved path (the payment call made to fail in the tab): the balance moved at once, the row and the header said
+"not saved yet", Retry saved it once as TX-32 and nothing stayed queued; a lost connection now reads "Could not save.
+Check the connection."
+Two browsers, 29 November: Chrome as RLS Owner A and the built-in browser as RLS Accountant A (375 px, Arabic) on
+the same draft session of RLS Other class A. Each marked a different student; each saw the other's mark without a
+reload, neither overwrote the other; the accountant approved and both showed "finalized by RLS Accountant A" with
+INV-53 and INV-54. Found and fixed: each browser's first write failed with "session expired" while reads (retried
+by React Query) worked, so the save queue now retries transient failures itself (`10da68e`); the Finalize button's
+label was invisible because `cn` dropped `text-primary-foreground` next to `text-section-title` (`fcb3969`, also on
+main). Overview, Students and Finance at 375 px in Arabic: right to left, no sideways scroll, no "demo" text.
 
 ### Step 3 (sign-in and roles), released 28 November 2026
 

@@ -49,7 +49,9 @@ function Page() {
   );
   return (
     <div className="mx-auto max-w-5xl">
-      <PageHeader subtitle={t("Read-only · demo data")} />
+      <PageHeader
+        subtitle={t(center.is_demo || publicDemo ? "Read-only · demo data" : "Read-only")}
+      />
       <div className="space-y-5">
         <Section
           icon={Building2}
@@ -150,15 +152,29 @@ function Page() {
         </Section>
 
         <Section icon={Database} title={t("Data")}>
-          <div className="flex items-start gap-3 rounded-lg bg-warning-soft px-4 py-3 text-sm">
-            <span className="mt-1.5 size-2 shrink-0 rounded-full bg-warning" />
-            <div>
-              <div className="font-medium">{t("Demo data")}</div>
-              <p className="mt-0.5 text-ui text-muted-foreground">
-                {t("Sample data resets on refresh. Nothing is saved.")}
-              </p>
+          {center.is_demo || publicDemo ? (
+            <div className="flex items-start gap-3 rounded-lg bg-warning-soft px-4 py-3 text-sm">
+              <span className="mt-1.5 size-2 shrink-0 rounded-full bg-warning" />
+              <div>
+                <div className="font-medium">{t("Demo data")}</div>
+                <p className="mt-0.5 text-ui text-muted-foreground">
+                  {t("Sample data resets on refresh. Nothing is saved.")}
+                </p>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-start gap-3 rounded-lg bg-muted px-4 py-3 text-sm">
+              <span className="mt-1.5 size-2 shrink-0 rounded-full bg-positive" />
+              <div>
+                <div className="font-medium">{t("Saved to your center's database")}</div>
+                <p className="mt-0.5 text-ui text-muted-foreground">
+                  {t(
+                    "Students, classes, payments and attendance are saved as you work. Money is never edited: corrections are reversals with a reason.",
+                  )}
+                </p>
+              </div>
+            </div>
+          )}
         </Section>
       </div>
     </div>

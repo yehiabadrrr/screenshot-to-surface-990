@@ -63,7 +63,9 @@ export function CommandSearch() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent dir={lang === "ar" ? "rtl" : "ltr"} className="overflow-hidden p-0">
           <DialogTitle className="sr-only">{t("Search students and classes")}</DialogTitle>
-          <DialogDescription className="sr-only">{t("Demo data")}</DialogDescription>
+          <DialogDescription className="sr-only">
+            {t("Search students and classes")}
+          </DialogDescription>
           <Command
             dir={lang === "ar" ? "rtl" : "ltr"}
             filter={(value, search) =>

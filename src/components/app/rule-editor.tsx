@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { BillingRule } from "@/lib/billing";
+import type { BillingRule } from "@/lib/money-engine";
 import { useI18n } from "@/lib/i18n";
 import { parsePounds, pounds, poundsText } from "@/lib/money";
 

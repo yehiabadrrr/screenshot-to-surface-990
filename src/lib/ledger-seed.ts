@@ -11,12 +11,12 @@ import {
 import {
   sessionOutcome,
   sessionIdFor,
-  classWeekdays,
-  weekdayOf,
   type BillingRule,
   type Mark,
-} from "./billing";
-import type { LedgerEntry, Method } from "./ledger";
+  type LedgerEntry,
+  type Method,
+} from "./money-engine";
+import { classWeekdays, weekdayOf } from "./schedule";
 
 /** Demo ledger, Jun 2026 → 17 Nov 2026. Deterministic so every screen agrees. */
 export const SEED_END = "2026-11-17";
@@ -37,7 +37,7 @@ const methodPick = () =>
     ["InstaPay", 26],
     ["Fawry", 10],
     ["Bank transfer", 8],
-    ["Other", 4],
+    ["Wallet", 4],
   ]);
 const clerk = () =>
   pickW([
@@ -57,8 +57,12 @@ const ref = (m: Method) =>
           ? `R-${Math.floor(1000 + rnd() * 9000)}`
           : undefined;
 
+/** The generator still draws the old pending transfers so every later random draw (and every id) matches the
+ * Demo Center's database seed; they are dropped at the end, since payments are only recorded once received. */
+type Status = { status: "Completed" | "Pending" };
+
 function build(): LedgerEntry[] {
-  type Draft = Omit<LedgerEntry, "id">;
+  type Draft = Omit<LedgerEntry, "id"> & Status;
   const out: Draft[] = [];
   const at = (date: string) =>
     `${date}T${d2(10 + Math.floor(rnd() * 10))}:${d2(Math.floor(rnd() * 60))}:00Z`;
@@ -313,7 +317,7 @@ function build(): LedgerEntry[] {
   out.sort((a, b) => a.enteredAt.localeCompare(b.enteredAt));
   let tx = 41000,
     inv = 52000;
-  const entries: LedgerEntry[] = out.map((e) => ({
+  const entries: (LedgerEntry & Status)[] = out.map((e) => ({
     ...e,
     id: e.type === "Charge" ? `INV-${inv++}` : `TX-${tx++}`,
   }));
@@ -337,7 +341,9 @@ function build(): LedgerEntry[] {
     const o = pool[Math.floor(rnd() * pool.length)]!;
     if (entries.some((e) => e.reversesId === o.id)) continue;
     const day = Math.min(Number(o.date.slice(8)) + 2, 17);
-    const date = `${o.date.slice(0, 8)}${d2(day)}`;
+    // Never before the payment it reverses (the database refuses that): capped days fall back to its date.
+    const capped = `${o.date.slice(0, 8)}${d2(day)}`;
+    const date = capped < o.date ? o.date : capped;
     entries.push({
       id: `TX-${tx++}`,
       type: "Reversal",
@@ -349,12 +355,13 @@ function build(): LedgerEntry[] {
       method: o.method,
       status: "Completed",
       reversesId: o.id,
+      reversesType: o.type,
       reason: reasons[i % reasons.length],
       enteredBy: staff.accountant,
       enteredAt: at(date),
     });
   }
-  return entries;
+  return entries.filter((e) => e.status === "Completed").map(({ status: _status, ...e }) => e);
 }
 
 export interface AuditItem {

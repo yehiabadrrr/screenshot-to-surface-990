@@ -11,7 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
-import { I18nProvider } from "@/lib/i18n";
+import { I18nProvider, langBootScript } from "@/lib/i18n";
 import { ThemeProvider, themeBootScript } from "@/lib/theme";
 import { AuthProvider } from "@/lib/auth";
 import { Toaster } from "@/components/ui/sonner";
@@ -122,10 +122,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    // The theme boot script and I18nProvider set class/lang/dir before hydration finishes.
-    <html lang="en" suppressHydrationWarning>
+    // Arabic and right-to-left by default; the theme boot script and I18nProvider apply a saved choice (English,
+    // dark theme) before hydration finishes.
+    <html lang="ar" dir="rtl" suppressHydrationWarning>
       <head>
         <ScriptOnce>{themeBootScript}</ScriptOnce>
+        <ScriptOnce>{langBootScript}</ScriptOnce>
         <HeadContent />
       </head>
       <body>

@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStudentSource } from "./source";
+import { countStudentsByBalance } from "@/lib/api/students";
 import type { CreateStudentInput, ListStudentsInput, UpdateStudentInput } from "./schema";
 
 export const studentKeys = {
@@ -37,6 +38,16 @@ export const useStudent = (centerId: string, code: string) => {
     queryFn: () => src.get(centerId, code),
   });
 };
+
+/** Owing / credit / settled counts for the list's filters (real centers: counted in the database). */
+export const useStudentSegments = (params: ListStudentsInput, enabled: boolean) =>
+  useQuery({
+    queryKey: [...studentKeys.center(params.centerId), "segments", params] as const,
+    queryFn: () => countStudentsByBalance({ data: params }),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+  });
 
 /** Mutations refresh every student query of the center, so lists, profile and the demo screens agree. */
 export function useCreateStudent() {

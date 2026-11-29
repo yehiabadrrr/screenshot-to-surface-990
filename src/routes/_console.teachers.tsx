@@ -28,7 +28,7 @@ import { useI18n } from "@/lib/i18n";
 import { fmtNum, localDays, localTime } from "@/lib/l10n";
 import { formatMoney } from "@/lib/format";
 import { pageHead } from "@/lib/head";
-import type { CompensationModel } from "@/lib/finance";
+import type { CompensationModel } from "@/lib/money-engine";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_console/teachers")({

@@ -12,6 +12,7 @@ import { AppShell } from "@/components/app/shell";
 import { Logo } from "@/components/app/logo";
 import { Button } from "@/components/ui/button";
 import { LedgerProvider } from "@/lib/ledger-store";
+import { SaveQueueProvider } from "@/lib/money/save-queue";
 import { useAuth, currentSession, displayName, hasGivenName } from "@/lib/auth";
 import { DeviceGate } from "@/components/app/device-gate";
 import { canOpen, homeFor, routeOf } from "@/lib/access";
@@ -195,7 +196,7 @@ function CenterWorkspace() {
         retry={() => void q.refetch()}
       />
     );
-  return (
+  const workspace = (
     <LedgerProvider
       key={`${center.id}:${user.id}`}
       students={students}
@@ -210,5 +211,19 @@ function CenterWorkspace() {
         </RoleGuard>
       </AppShell>
     </LedgerProvider>
+  );
+  // Real centers save money and attendance to Supabase through the save queue; the Demo Center and /demo keep
+  // them in this tab.
+  return center.is_demo || isDemoMode() ? (
+    workspace
+  ) : (
+    <SaveQueueProvider
+      key={`${center.id}:${user.id}`}
+      centerId={center.id}
+      userId={user.id}
+      by={user.name}
+    >
+      {workspace}
+    </SaveQueueProvider>
   );
 }

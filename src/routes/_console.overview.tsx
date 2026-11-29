@@ -49,15 +49,25 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RecordPaymentDialog } from "@/components/app/record-payment";
 import { PeriodBranchFilter } from "@/components/app/filters";
 import { AddStudent } from "@/components/app/add-student";
-import { computeMetrics, displayStatus, reversedIds, type LedgerEntry } from "@/lib/ledger";
+import {
+  collectionsReconcile,
+  computeMetrics,
+  displayStatus,
+  reversedIds,
+  type LedgerEntry,
+  attendanceRate,
+  pctChange,
+  sessionIdFor,
+} from "@/lib/money-engine";
 import { useLedger, monthLabel } from "@/lib/ledger-store";
 import { useFinance } from "@/lib/use-finance";
-import { attendanceRate, pctChange } from "@/lib/finance";
+import { useLedgerPage, usePeriodFigures, useSessions, type ViewEntry } from "@/lib/money/hooks";
+import { LoadError } from "@/components/app/unsaved";
 import { formatMoney, formatNumber, formatPercent } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { fmtNum, kAxis, localTime, monthShort, shortDateL, timeOfDay } from "@/lib/l10n";
 import { useCenter } from "@/lib/center-context";
-import { classWeekdays, weekdayOf, sessionIdFor } from "@/lib/billing";
+import { classWeekdays, weekdayOf } from "@/lib/schedule";
 import { useAttention, useNow } from "@/lib/attention";
 import {
   hasPriorData,
@@ -98,13 +108,42 @@ function useScopeValue() {
   const L = useLedger();
   const f = useFinance();
   const a = useAttention();
+  // Sessions for the period, its comparison window and the ten-week attendance trend; recent transactions for
+  // the activity feed; today's collections. Real centers read them from the database (src/lib/money/hooks.ts).
+  const since = [L.compare.from, addDays(L.today, -77)].sort()[0]!;
+  const sessionRange = useSessions({ from: since, to: L.today });
+  const feed = useLedgerPage({
+    filter: L.filter,
+    type: "all",
+    status: "all",
+    method: "all",
+    page: 0,
+    pageSize: 40,
+  });
+  const todayFigures = usePeriodFigures([{ from: L.today, to: L.today, branch: L.branch }]);
   const studentMap = useMemo(() => new Map(L.students.map((s) => [s.id, s])), [L.students]);
   const branchOf = useMemo(() => {
     const m = new Map(L.classes.map((x) => [x.id, x.branch as string]));
     return (id: string) => m.get(id) ?? "";
   }, [L.classes]);
   const inBranch = (b: string) => L.branch === "all" || b === L.branch;
-  return { ...L, t, lang, rtl: lang === "ar", f, a, c: f.current, studentMap, branchOf, inBranch };
+  return {
+    ...L,
+    entries: L.demo ? L.entries : ((feed.data?.rows ?? []) as LedgerEntry[]),
+    sessions: L.demo ? L.sessions : (sessionRange.data?.sessions ?? {}),
+    todayFigures: todayFigures.data?.[0],
+    loadError: f.error ?? sessionRange.error ?? feed.error,
+    retry: () => (f.refetch(), sessionRange.refetch(), feed.refetch()),
+    t,
+    lang,
+    rtl: lang === "ar",
+    f,
+    a,
+    c: f.current,
+    studentMap,
+    branchOf,
+    inBranch,
+  };
 }
 const ScopeCtx = createContext<ReturnType<typeof useScopeValue> | null>(null);
 function useScope() {
@@ -152,14 +191,15 @@ function Overview() {
   const rate = attendanceRate(att.present, att.marked);
   const ratePrev = attendanceRate(attPrev.present, attPrev.marked);
   // Payments are dated with the store's business date (ledger-store todayIso), so "today" money uses it too.
-  const todayMetrics = computeMetrics(entries, { from: scope.today, to: scope.today, branch });
+  const todayMetrics =
+    scope.todayFigures ?? computeMetrics([], { from: scope.today, to: scope.today, branch });
   const paymentsToday = todayMetrics.byMethod.reduce((n, m) => n + m.count, 0);
   const finalizedToday = a.todaysClasses.filter(
     (x) => attendanceLabel(sessions[sessionIdFor(x.id, today)]) === "Finalized",
   ).length;
   const collectedShare = c.netBilled > 0 ? (c.grossCollections / c.netBilled) * 100 : null;
   const showDelta = (cur: number, prev: number) =>
-    hasPriorData(entries, compare, prev) ? pctChange(cur, prev) : null;
+    (scope.demo ? hasPriorData(entries, compare, prev) : prev !== 0) ? pctChange(cur, prev) : null;
   const pctSuffix = rtl ? "٪" : "%";
   const branchLabel = branch === "all" ? t("All branches") : t(branch);
 
@@ -172,6 +212,7 @@ function Overview() {
   return (
     <ScopeCtx.Provider value={scope}>
       <div className="mx-auto max-w-[90rem] space-y-6">
+        <LoadError error={scope.loadError} retry={scope.retry} />
         {/* Period + branch: in the header from 1280px, here below it (same shared filter). */}
         <div className="xl:hidden">
           <PeriodBranchFilter />
@@ -235,7 +276,7 @@ function Overview() {
                   <bdi className="num">{formatPercent(Math.round(collectedShare), lang)}</bdi>
                 </>
               ) : (
-                t("Completed payments only")
+                t("Payments minus reversals")
               )
             }
           />
@@ -300,9 +341,9 @@ function Overview() {
                 t("{n} payments recorded", { n: fmtNum(paymentsToday, lang) }),
               ],
               [
-                t("Awaiting confirmation"),
-                fmtNum(a.pending.count, lang),
-                <Money key="p" value={a.pending.amount} />,
+                t("Students owing"),
+                fmtNum(c.studentsOwing, lang),
+                <Money key="o" value={c.outstanding} />,
               ],
             ]}
           />
@@ -353,8 +394,7 @@ function Figure({
 function RevenuePanel({ className }: { className?: string }) {
   const { t, lang, rtl, period, f, c } = useScope();
   const series = f.series.map((item) => ({ ...item, label: monthShort(item.m, lang) }));
-  const mismatch =
-    Math.abs(c.byMethod.reduce((sum, item) => sum + item.amount, 0) - c.grossCollections) > 0.005;
+  const mismatch = !collectionsReconcile(c);
   return (
     <Panel
       className={className}
@@ -437,7 +477,7 @@ function RevenuePanel({ className }: { className?: string }) {
         <MiniStat
           label={t("Gross collections")}
           value={<Money value={c.grossCollections} />}
-          hint={t("Completed payments only")}
+          hint={t("Payments minus reversals")}
         />
         <MiniStat
           label={t("Net collections")}
@@ -454,12 +494,9 @@ function RevenuePanel({ className }: { className?: string }) {
           hint={t("Accrued · settlement not tracked")}
         />
         <MiniStat
-          label={t("Not counted")}
-          value={<Money value={c.pending + c.reversed} />}
-          hint={t("Pending {p} · reversed {r}", {
-            p: formatMoney(c.pending, lang),
-            r: formatMoney(c.reversed, lang),
-          })}
+          label={t("Reversed")}
+          value={<Money value={c.reversed} />}
+          hint={t("{n} reversals · already deducted", { n: fmtNum(c.reversedCount, lang) })}
         />
       </dl>
       <div
@@ -537,13 +574,10 @@ function ActivityFeed() {
     inBranch(e.branch);
   for (const e of entries) {
     if (!show(e)) continue;
-    const st = displayStatus(e, rev);
+    const st = (e as ViewEntry).isReversed ? "Reversed" : displayStatus(e, rev);
     const name = studentMap.get(e.studentId)?.name ?? e.studentId;
     const meta: Record<string, [typeof Plus, Tone, string]> = {
-      Payment:
-        st === "Pending"
-          ? [Hourglass, "warning", "Payment awaiting confirmation"]
-          : [Banknote, "positive", "Payment received"],
+      Payment: [Banknote, "positive", "Payment received"],
       Refund: [Undo2, "coral", "Refund issued"],
       Discount: [BadgePercent, "lavender", "Discount granted"],
       Reversal: [RotateCcw, "neutral", "Entry reversed"],
@@ -569,7 +603,7 @@ function ActivityFeed() {
             "font-medium num",
             e.type === "Payment" && st === "Completed"
               ? "text-positive"
-              : st === "Reversed" || st === "Pending"
+              : st === "Reversed"
                 ? "text-muted-foreground"
                 : "text-foreground",
             st === "Reversed" && "line-through",
@@ -851,8 +885,7 @@ function AttentionPanel({ today: day0 }: { today: string }) {
     inBranch,
   } = useScope();
   const owing = a.owing.slice(0, 4);
-  const nothing =
-    !owing.length && !a.unfinalized.length && !a.lowPackages.length && !a.pending.count;
+  const nothing = !owing.length && !a.unfinalized.length && !a.lowPackages.length;
   return (
     <Panel
       title={t("Needs attention")}
@@ -888,22 +921,6 @@ function AttentionPanel({ today: day0 }: { today: string }) {
               </Link>
             </li>
           ))}
-          {a.pending.count > 0 && (
-            <li>
-              <Link to="/finance" className="flex items-center gap-3 px-5 py-3 hover:bg-muted/50">
-                <IconTile icon={Hourglass} tone="warning" className="size-8 [&_svg]:size-4" />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-ui font-medium">
-                    {t("{n} payments awaiting confirmation", { n: fmtNum(a.pending.count, lang) })}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {t("Not counted as collected")} · <Money value={a.pending.amount} />
-                  </div>
-                </div>
-                <ArrowUpRight className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
-              </Link>
-            </li>
-          )}
           {a.lowPackages.slice(0, 3).map((pk) => (
             <li key={`${pk.studentId}-${pk.classId}`}>
               <Link
@@ -968,11 +985,11 @@ function AttentionPanel({ today: day0 }: { today: string }) {
               </li>
             );
           })}
-          {a.owing.length > owing.length && (
+          {a.owingCount > owing.length && (
             <li className="px-5 py-2.5 text-xs text-muted-foreground">
               <Link to="/students" className="font-medium text-brand hover:underline">
                 {t("{n} more students with a balance", {
-                  n: fmtNum(a.owing.length - owing.length, lang),
+                  n: fmtNum(a.owingCount - owing.length, lang),
                 })}
               </Link>
             </li>

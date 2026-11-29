@@ -14,8 +14,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import type { LedgerEntry } from "@/lib/ledger";
+import type { LedgerEntry } from "@/lib/money-engine";
 import { useLedger } from "@/lib/ledger-store";
+import { useMoneyWrites } from "@/lib/money/hooks";
+import { newKey } from "@/lib/money/save-queue";
 import { useI18n } from "@/lib/i18n";
 import { egp } from "@/lib/format";
 import { parsePounds } from "@/lib/money";
@@ -30,7 +32,10 @@ export function CorrectEntryDialog({
   entry: LedgerEntry | null;
   onClose: () => void;
 }) {
-  const { correct, students, currentUser: CURRENT_USER } = useLedger();
+  const { students, currentUser: CURRENT_USER } = useLedger();
+  const writes = useMoneyWrites();
+  // One pair of idempotency keys per opening: submitting twice reverses once.
+  const [keys, setKeys] = useState(() => ({ reversal: newKey(), replacement: newKey() }));
   const { t, lang } = useI18n();
   const [mode, setMode] = useState<"reverse" | "adjust">("reverse");
   const [reason, setReason] = useState("");
@@ -41,6 +46,7 @@ export function CorrectEntryDialog({
     setAmount("");
     setError("");
     setMode("reverse");
+    setKeys({ reversal: newKey(), replacement: newKey() });
     onClose();
   };
   const option = (value: "reverse" | "adjust", title: string, hint: string) => (
@@ -65,7 +71,9 @@ export function CorrectEntryDialog({
           <DialogTitle>{t("Correct {id}", { id: entry?.id ?? "" })}</DialogTitle>
           <DialogDescription>
             {t(
-              "The original stays unchanged. A reversal with your reason is added, so the history shows what happened. Demo only, not saved.",
+              writes.local
+                ? "The original stays unchanged. A reversal with your reason is added, so the history shows what happened. Demo only, not saved."
+                : "The original stays unchanged. A reversal with your reason is added today, so the history shows what happened.",
             )}
           </DialogDescription>
         </DialogHeader>
@@ -80,10 +88,16 @@ export function CorrectEntryDialog({
               if (mode === "adjust" && n === entry.amount)
                 return setError(t("The corrected amount is the same as the original."));
               try {
-                const r = correct(entry.id, {
-                  reason,
-                  ...(mode === "adjust" ? { correctedAmount: n } : {}),
-                });
+                const r = writes.correct(
+                  entry,
+                  { reason, ...(mode === "adjust" ? { correctedAmount: n } : {}) },
+                  keys,
+                );
+                if (!writes.local) {
+                  toast.success(t("Correction recorded"), { description: t("Saving…") });
+                  close();
+                  return;
+                }
                 toast.success(
                   r.replacement
                     ? t("{id} reversed by {rev}, replaced by {rep}", {
@@ -122,7 +136,7 @@ export function CorrectEntryDialog({
                 option(
                   "adjust",
                   t("Reverse and re-enter the correct amount"),
-                  t("Keeps the date, student, method and reference"),
+                  t("Keeps the student, method and reference; dated today"),
                 )}
             </RadioGroup>
             {mode === "adjust" && (

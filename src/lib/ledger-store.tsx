@@ -18,14 +18,12 @@ import {
   type Filter,
   type LedgerEntry,
   type NewPayment,
-} from "./ledger";
-import {
   amendAttendance,
   finalizeSession,
   sessionIdFor,
   type BillingRule,
   type Mark,
-} from "./billing";
+} from "./money-engine";
 import {
   students as sampleStudents,
   classes as sampleClasses,
@@ -338,7 +336,6 @@ export function LedgerProvider({
       date: todayIso(),
       amount: rule.price,
       packageSessions: rule.sessions,
-      status: "Completed",
       enteredBy: CURRENT_USER.name,
       enteredAt: new Date().toISOString(),
       note: `Package · ${rule.sessions} sessions`,

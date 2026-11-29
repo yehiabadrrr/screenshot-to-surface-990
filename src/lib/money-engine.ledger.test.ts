@@ -6,14 +6,13 @@ import {
   correctEntry,
   periodFilter,
   type LedgerEntry,
-} from "./ledger";
+} from "./money-engine";
 import { formatMoney } from "./format";
 
 const base = {
   branch: "Maadi",
   enteredBy: "Test",
   enteredAt: "2026-11-01T00:00:00Z",
-  status: "Completed" as const,
 };
 const fixture: LedgerEntry[] = [
   { ...base, id: "INV-1", type: "Charge", studentId: "A", date: "2026-11-01", amount: 1000 },
@@ -36,16 +35,6 @@ const fixture: LedgerEntry[] = [
     date: "2026-11-04",
     amount: 800,
     method: "InstaPay",
-  },
-  {
-    ...base,
-    id: "TX-4",
-    type: "Payment",
-    studentId: "A",
-    date: "2026-11-05",
-    amount: 300,
-    method: "Fawry",
-    status: "Pending",
   },
   {
     ...base,
@@ -127,10 +116,49 @@ describe("collections", () => {
     expect(formatMoney(metrics.netCollections, "ar")).toBe("1,229.75 ج.م");
   });
   const m = computeMetrics(fixture, nov);
-  it("excludes pending and reversed payments from gross collections", () => {
+  it("nets a reversed payment out of gross collections", () => {
     expect(m.grossCollections).toBe(1400);
-    expect(m.pending).toBe(300);
     expect(m.reversed).toBe(200);
+    expect(m.reversedCount).toBe(1);
+  });
+  it("counts a reversal on its own date, so the original's month never changes", () => {
+    const entries: LedgerEntry[] = [
+      {
+        ...base,
+        id: "TX-1",
+        type: "Payment",
+        studentId: "A",
+        date: "2026-10-30",
+        amount: 500,
+        method: "Cash",
+      },
+      {
+        ...base,
+        id: "TX-2",
+        type: "Reversal",
+        studentId: "A",
+        date: "2026-11-02",
+        amount: 500,
+        method: "Cash",
+        reversesId: "TX-1",
+        reason: "Bounced",
+      },
+    ];
+    const oct = { from: "2026-10-01", to: "2026-10-31", branch: "Maadi" };
+    expect(computeMetrics(entries, oct).grossCollections).toBe(500);
+    expect(computeMetrics(entries, oct).byMethod[0]).toEqual({
+      method: "Cash",
+      amount: 500,
+      count: 1,
+    });
+    expect(computeMetrics(entries, nov).grossCollections).toBe(-500);
+    expect(computeMetrics(entries, nov).byMethod[0]).toEqual({
+      method: "Cash",
+      amount: -500,
+      count: 0,
+    });
+    expect(computeMetrics(entries, oct).prepaid).toBe(500);
+    expect(computeMetrics(entries, nov).prepaid).toBe(0);
   });
   it("net collections = gross − refunds", () => {
     expect(m.refunds).toBe(50);
@@ -168,6 +196,7 @@ describe("corrections", () => {
     expect(entries.find((e) => e.id === "TX-2")!.amount).toBe(600);
     expect(reversal.reversesId).toBe("TX-2");
     expect(replacement!.replacesId).toBe("TX-2");
+    expect(replacement!.date).toBe("2026-11-10");
     expect(computeMetrics(entries, nov).grossCollections).toBe(1450);
   });
   it("requires a reason", () => {
@@ -190,7 +219,6 @@ describe("new payments", () => {
       date: "2026-11-10",
       amount: 100,
       method: "Cash",
-      status: "Completed",
       enteredBy: "Reem",
     });
     expect(entry.id).toBe("TX-9");
@@ -203,7 +231,6 @@ describe("new payments", () => {
         branch: "Maadi",
         date: "2026-11-10",
         amount: 0,
-        status: "Completed",
         enteredBy: "Reem",
       }),
     ).toThrow();

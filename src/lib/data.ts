@@ -1,6 +1,4 @@
-import type { CompensationModel } from "./finance";
-import { teacherPayout } from "./finance";
-import type { BillingRule } from "./billing";
+import type { CompensationModel, BillingRule } from "./money-engine";
 import { centerProfile } from "./center-config";
 import { pounds } from "./money";
 
@@ -104,13 +102,6 @@ export const teachers: Teacher[] = teacherSeed.map(([name, subject, model], i) =
   attendance: 90 + Math.floor(rnd() * 10),
 }));
 /** Monthly payable. `collected` = gross collections for the teacher's classes in the period (from the ledger). */
-export const payableOf = (t: Teacher, collected: number) =>
-  teacherPayout(t.model, {
-    sessions: t.sessions,
-    attendingStudentSessions: t.attending,
-    collectedTuition: collected,
-  });
-
 export interface ClassItem {
   id: string;
   name: string;

@@ -90,6 +90,8 @@ export type StudentRow = {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /** Present when read from the student_list view (current balance, piastres). */
+  balance_piastres?: number;
 };
 export type StudentInsertRow = {
   center_id: string;

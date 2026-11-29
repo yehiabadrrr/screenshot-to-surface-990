@@ -1,7 +1,7 @@
-# Markazly architecture (as of 28 November 2026, step 3: sign-in and roles)
+# Markazly architecture (as of 29 November 2026, step 4: the console on real data)
 
-This describes the working tree at `104606b`. Four of its commits (`9ca8797`…`104606b`: persisted catalog,
-ledger/attendance schema, sprint report) are not on `origin/main` yet. The live site matches `cb00437`.
+This describes branch `step-4-data`. Real centers keep money and attendance in Supabase; the Demo Center and
+`/demo` keep them in the browser. Migration `20261129100000` is not applied to any project yet.
 
 ## Stack
 
@@ -30,66 +30,94 @@ ledger/attendance schema, sprint report) are not on `origin/main` yet. The live 
 | `_console.tsx` | layout | Guard + shell. Loads the user's centers (`getMyCenters`), students, and the persisted catalog for customer centers, then mounts `LedgerProvider`. On a shared device, `DeviceGate` (`src/components/app/device-gate.tsx`) shows the PIN screen until someone switches in; that person is the console's user. `RoleGuard` sends screens a role may not open to its home (`src/lib/access.ts`, mirroring RLS) |
 | `_console.*.tsx` | `/overview`, `/students`, `/students/$id`, `/classes`, `/attendance`, `/finance`, `/teachers`, `/reports`, `/communications`, `/settings` | The console |
 
-`src/lib/`: domain logic (`ledger.ts`, `billing.ts`, `finance.ts`, `business-date.ts`), the store
+`src/lib/`: domain logic (`money-engine.ts`, `schedule.ts`, `business-date.ts`), the data layer (`money/`), the store
 (`ledger-store.tsx`), seed data (`data.ts`, `ledger-seed.ts`, `demo-seed.ts`), data access (`api/*.ts` server
 functions, `students/*`, `catalog/*`), i18n (`i18n*.ts(x)`, `l10n.ts`, `format.ts`).
 
 ## Where state lives
 
-| State | Customer center | Demo (`/demo`, in-browser) |
+| State | Real center | Demo Center and `/demo` (in-browser) |
 | --- | --- | --- |
-| Account, center, branches, role | Supabase (`memberships`, `centers`, `branches`) via `useCenter()` (`src/lib/center-context.tsx`); staff, invitations, PINs and devices through `src/lib/api/staff.ts` (Settings) | `LOCAL_DEMO_CENTER`, role `owner`, no account |
-| Students | Supabase `students`, via `src/lib/students/source.ts` (server functions in `src/lib/api/students.ts`) | Same hooks, local store seeded from `data.ts` `students` |
-| Teachers, classes, schedules, enrollments, billing rules | Supabase (migration `20261127110000`), `src/lib/api/catalog.ts` → `buildCatalog` (`src/lib/catalog/model.ts`) | `data.ts` `teachers`, `classes`, `seedEnrollmentRules`; rule edits in memory |
-| Ledger entries | **Browser memory, starts empty** (`useState` in `LedgerProvider`) | `seedLedger` from `ledger-seed.ts` (Jun → 17 Nov 2026) |
-| Attendance sessions and marks | **Browser memory, starts empty** | `seedSessions` (empty; marks made in the tab) |
+| Account, center, branches, role | Supabase (`memberships`, `centers`, `branches`) via `useCenter()` (`src/lib/center-context.tsx`); staff, invitations, PINs and devices through `src/lib/api/staff.ts` (Settings) | `/demo`: `LOCAL_DEMO_CENTER`, role `owner`, no account |
+| Students | Supabase `students`; the list reads the `student_list` view (students + balance), paged and filtered in the database (`src/lib/api/students.ts`) | Same hooks; `/demo` uses a local store seeded from `data.ts` `students` |
+| Teachers, classes, schedules, enrollments, billing rules | Supabase, `src/lib/api/catalog.ts` → `buildCatalog` (`src/lib/catalog/model.ts`) | `data.ts` `teachers`, `classes`, `seedEnrollmentRules`; rule edits in memory |
+| Ledger entries | Supabase `ledger_entries`, read as `ledger_lines`, written only through the database functions | `seedLedger` from `ledger-seed.ts` (Jun → 17 Nov 2026), in `LedgerProvider` |
+| Attendance sessions and marks | Supabase `sessions`, `attendance`, `attendance_amendments` | `seedSessions` (empty; marks made in the tab) |
+| Unsaved writes | The save queue (`src/lib/money/save-queue.tsx`), kept in `localStorage` per center and person until saved | none (writes apply at once) |
 | Period and branch filter | `LedgerProvider` (`period`, `branch`, `filter`, `compare`) | Same |
 | Language, theme, sidebar | `localStorage` (`centeros-lang`, theme, sidebar) | Same |
 
-A refresh loses every ledger entry and attendance mark in both kinds of center. The schema for them exists
-(migration `20261127120000`) but no code calls it.
+The console still loads the center's whole student roster once (`useAllStudents`) for search, rosters and code ↔
+uuid lookups; money and attendance are never loaded wholesale for real centers.
 
-`LedgerProvider` (`src/lib/ledger-store.tsx`) is the one store. Writes run synchronously against
-`ref.current` so callers get the new id back: `recordPayment`, `correct`, `sellPackage`, `setMark(s)`,
-`finalize`, `amend`, `setClassRule`, `setEnrollmentRule` (the last two write to Supabase for customer centers
-via `CatalogActions`). Business "today" is `todayIso()` = `cairoToday()` (`src/lib/business-date.ts`).
+## Data layer (`src/lib/money/`, step 4)
 
-## Ledger model (`src/lib/ledger.ts`)
+Screens read and write money and attendance only through the hooks in `src/lib/money/hooks.ts`. Each hook
+returns the same shape in both modes: real centers query Supabase through the server functions in
+`src/lib/api/money.ts` (`requireSupabaseAuth`, so RLS applies; the queries themselves are in
+`src/lib/money/db.ts`, which the live suite also uses), cached with React Query under `["money", centerId, …]`;
+the Demo Center and `/demo` compute the same results with the money engine over `LedgerProvider`.
 
-`LedgerEntry`: `id`, `type`, `studentId`, `classId?`, `branch` (name), `date` (business date), `amount`
-(always positive), `method?`, `status` (`Completed` | `Pending`), `reference?`, `note?`, `enteredBy`
-(display name), `enteredAt`, `reversesId?`, `replacesId?`, `reason?`, `sessionId?`, `packageSessions?`.
+| Hook | Real center reads | Used by |
+| --- | --- | --- |
+| `usePeriodFigures(filters)` | `finance_summaries` (any number of periods in one call) | `useFinance` (Overview, Finance), today's collections |
+| `usePayables(filters)` | `teacher_payables_monthly` | `useFinance` |
+| `useBalances(codes)`, `useQueuedBalanceDelta()` | `student_balances` for the given students | Student profile, Record payment |
+| `useStudentEntries(code)` | `ledger_lines` for one student | Student profile (statement) |
+| `useLedgerPage(q)`, `useLedgerExport()` | `ledger_lines`, filtered and paged (type, status via `is_reversed`, method) | Finance, Overview activity |
+| `useOwing(q)` | `student_balances_as_of`, positive, largest 200, with the total | `useAttention` |
+| `usePackageLeft(codes)` | `package_balances` | Profile, Attendance, `useAttention` |
+| `useAttendanceRates(codes)` | `student_attendance_rates` | Students list |
+| `useSessions(q)` | `sessions` + `attendance` + `attendance_amendments` (+ posted entries); `live`: realtime on both tables, refetch on focus and every 20 s | Attendance, Overview, profile history, `useAttention` |
 
-| Type | What it is | Created by | Balance effect |
-| --- | --- | --- | --- |
-| `Charge` ("invoice", ids `INV-n`) | Tuition billed: monthly fee, session charge, package sale (`packageSessions` set) | Seed (monthly fees); `finalizeSession`/`amendAttendance` (session charges); `sellPackage` | + |
-| `Payment` (`TX-n`) | Money received; method Cash, InstaPay, Fawry, Bank transfer or Other | `appendPayment` (Record payment dialog); replacement in `correctEntry` | − |
-| `Refund` | Money returned; needs a method | **Seed only**, no UI | + |
-| `Discount` | Reduction on charges | **Seed only**, no UI | − |
-| `Reversal` | Cancels one entry (`reversesId`, `reason`); amount copies the original | `correctEntry` (payments, refunds, discounts), `amendAttendance` (session entries) | none itself; excludes the original |
-| `PackageUse` | One prepaid session consumed, amount 0 | `finalizeSession`, `amendAttendance` | none |
+Writes (`useMoneyWrites()`): `recordPayment`, `correct`, `sellPackage`, `setMarks`, `approve`, `amend`. For real
+centers each becomes a save-queue job with the idempotency key of its form submission (one per opening of a
+dialog). Jobs run one at a time, in order; the change shows at once (queued entries and marks are laid over the
+query results, with a "Saving…" or "Not saved yet · Retry" badge, and the header strip counts unsaved changes);
+on success every money query of the center is invalidated. Failed jobs stay in `localStorage` and are sent
+again, with the same keys, when the console opens or the browser comes back online. A newer mark for a student
+replaces an unsaved older one.
 
-Rules in code: entries are never edited; `correctEntry` refuses `Charge`, `Reversal` and `PackageUse` and
-anything already reversed, and requires a reason. Ids come from `nextId` (max existing + 1).
+Database functions (migration `20261129100000`): `record_payment` (dated today; front desk payments go into the
+person's open shift, opened if needed; branch = the class's, else the student's), `reverse_entry`,
+`correct_entry` (reversal + replacement, both today, one transaction), `sell_package(p_enrollment, p_id)`,
+`mark_attendance` (opens the session, saves one row per student; `p_only_unmarked` for "Mark all present"),
+`approve_session(p_session, p_request)`, `amend_attendance(…, p_request)`. The key is the new entry's id or is
+stored on the row it created, so a retry returns the first result and a key reused with other details is refused.
 
-Derived figures (all in `ledger.ts`, consumed through `useFinance()` in `src/lib/use-finance.ts`):
+## Ledger model (`src/lib/money-engine.ts`)
 
-- `counts(e)`: completed, not reversed, not `Reversal`/`PackageUse`. `reversedIds` covers all time, so a
-  reversal also removes the original from past periods.
-- `balancesAsOf(entries, asOf, branch)`: per student, Charge + Refund − Payment − Discount, entries dated ≤ `asOf`.
-- `computeMetrics(entries, filter)`: billed, discounts, net billed, gross collections, refunds, net
-  collections, pending (count and sum), reversed, outstanding (sum of positive balances at `filter.to`),
-  prepaid, students owing, `byMethod`, `refundsByMethod`.
-- `collectionsForClasses`, `billedByClass`; periods: `periodFilter` (month to date), `comparisonFilter`
-  (same number of days, previous month), `monthEnd`, `prevMonth`.
-- `useFinance()` also returns a six-month series, `billedStudents`, and `teacherPayables`.
+`LedgerEntry`: `id` (entry code), `type`, `studentId` (code), `classId?` (code), `branch` (name), `date` (business
+date), `amount` (always positive), `method?`, `reference?`, `note?`, `enteredBy` (display name), `enteredAt`,
+`reversesId?`, `reversesType?`, `replacesId?`, `reason?`, `sessionId?`, `packageSessions?`, `packageOverage?`.
+There is no status: a payment is recorded once received.
 
-## Billing models per class (`src/lib/billing.ts`)
+| Type (database) | What it is | Balance effect |
+| --- | --- | --- |
+| `Charge` (`invoice`, `INV-n`) | Monthly fee, session charge, package sale (`packageSessions` set) | + |
+| `Payment` (`payment`, `TX-n`) | Money received; Cash, InstaPay, Fawry, Bank transfer or Wallet | − |
+| `Refund` (`refund`) | Money returned; needs a method | + |
+| `Discount` (`discount`) | Reduction on charges | − |
+| `Reversal` (`reversal`) | Cancels one entry (`reversesId`, `reason`), same amount and method | the opposite of the original, on its own date |
+| `PackageUse` (`package_use`) | One prepaid session consumed, amount 0 | none |
+
+Effective date (the same in the engine and the SQL views): every entry counts on its own business date, and a
+reversal subtracts its original's effect on the reversal's date, so a closed month never changes. Corrections
+(`correctEntry` / `correct_entry`) date the reversal and the replacement today. `src/test/engine-sql-parity.test.ts`
+runs the demo ledger through both and finds the same figures to the piastre.
+
+Derived figures: `balancesAsOf`, `computeMetrics` (billed, discounts, net billed, gross collections, refunds, net
+collections, reversed in the period, outstanding and prepaid at the period's end, students owing, by method: amount
+net of reversals and count of payments recorded), `billedByClass`, `collectionsForClasses`, `billedStudents`,
+`collectionsReconcile` (the overview's check that methods add up to gross collections), periods (`periodFilter`,
+`comparisonFilter`, `monthEnd`, `prevMonth`).
+
+## Billing models per class (`src/lib/money-engine.ts`)
 
 `BillingRule` = `monthly {fee}` | `per_session {rate, chargeNoShow}` | `package {sessions, price, countNoShow}`.
 A class has a default rule; an enrollment may override it (`ruleFor` returns the rule and its source).
 
-`sessionOutcome(rule, mark, packageRemaining)`:
+`sessionOutcome(rule, mark, packageRemaining)` (SQL: `session_outcome`):
 
 | Rule | Present | Absent | Excused | Unmarked |
 | --- | --- | --- | --- | --- |
@@ -100,41 +128,41 @@ A class has a default rule; an enrollment may override it (`ruleFor` returns the
 A package with no sessions left charges `packageSessionPiastres(price, sessions, k)`: floor(price / n) piastres, with
 every n-th such session taking the remainder, so n of them add up exactly to the package price. All money in the
 app and the database is integer piastres (`src/lib/money.ts`); only `formatMoney` and form inputs use pounds.
-`packageRemaining` = sessions bought − uses (non-reversed). `finalizeSession` posts one entry per rostered
-student and skips students who already have a live linked entry; `amendAttendance` reverses the linked entry
-and posts the new outcome dated today, only when the billing effect changes. Monthly fees are **not** posted by
-any code path except the demo seed.
+`packageRemaining` = sessions bought − uses (non-reversed). Approval posts one entry per marked student; an
+amendment reverses the linked entry and posts the new outcome dated today, only when the billing effect changes
+(fixed in `20261129100000`: changing an unmarked or absent student to a billable status used to post nothing).
+Monthly fees for real centers are posted only when a student joins after the 1st (`enrollments_invoice_on_join`);
+nothing calls `post_monthly_invoices` on the 1st yet.
 
-## Teacher pay (`src/lib/finance.ts`, `src/lib/data.ts`)
+## Teacher pay
 
-`CompensationModel` = `monthly {amount}` (fixed) | `per_session {amount}` | `per_student {amount}` |
-`percentage {percent}`. `teacherPayout(model, {sessions, attendingStudentSessions, collectedTuition})`,
-in integer piastres, rounded once to the piastre. `payableOf(teacher, collected)` takes `collected` from the ledger
-(`collectionsForClasses` over the teacher's classes) but `sessions` and `attending` from fields on the
-`Teacher` object, which are random sample numbers in `data.ts`. Persisted teachers get 0 for both
-(`modelFromTeacher`), so only percentage payouts are meaningful. Payouts are never recorded as paid.
+Real centers: `teacher_payables_monthly`. Pay follows who taught each approved session (`sessions.teacher_id`),
+per the rule in force on the month's last day: fixed monthly, per session, per present student, or a percentage
+of the collections of the classes taught (shared by sessions taught). Demo: `payableOf(teacher, collected)` in the
+engine, with the sample session and attendance counts in `data.ts`. Payouts are never recorded as paid in the UI.
 
 ## Screens
 
-| Screen | Reads | Writes | State |
-| --- | --- | --- | --- |
-| Overview `_console.overview.tsx` | `useFinance`, `useLedger` (sessions, classes), `useAttention` (`src/lib/attention.ts`), `overview-display.ts` | none (links into Attendance and Students; wa.me reminder links) | Money is demo/in-memory |
-| Students `_console.students.index.tsx` | Students (Supabase), balances from the in-memory ledger | Add student (`add-student.tsx`, Supabase, enrolls in persisted classes); CSV export | Balance sort disabled |
-| Student profile `_console.students.$id.tsx` | Student, enrollments, statement (`TxnList`), rules | Edit student (Supabase); enroll / end enrollment (Supabase); per-student rule; sell package, record payment, correct entry (memory) | Mixed |
-| Classes `_console.classes.tsx` | Catalog, `billedByClass` | New / Edit class (`class-dialog.tsx`, Supabase); rule editor (`rule-editor.tsx`) | Demo catalog read-only |
-| Attendance `_console.attendance.tsx` | Classes for the day, roster, rules, outcome preview | `setMark(s)`, Mark all present, `finalize`, `amend` with reason | All in memory; "acting as" a teacher is a UI switch |
-| Finance `_console.finance.tsx` | `useFinance`, entries list with type filter | Record payment, Correct (`correct-entry.tsx`); CSV export | In memory; no refund/discount entry, no pending confirmation |
-| Teachers `_console.teachers.tsx` | Teachers, payables | Add / Edit (`teacher-dialog.tsx`, Supabase) for customer centers | Demo roster read-only; no payout statement or settlement |
-| Reports `_console.reports.tsx` | Links to Finance and Students exports | none | "Planned reports" placeholder |
-| Communications `_console.communications.tsx` | Students with balances | wa.me click-to-chat links | Templates and send queue placeholder ("Not built yet") |
-| Settings `_console.settings.tsx` | `useCenter` | Language, theme | Center profile and branches read-only |
-| Shell `shell.tsx`, `command-search.tsx` | Students, classes | none | |
+| Screen | Reads | Writes |
+| --- | --- | --- |
+| Overview `_console.overview.tsx` | `useFinance`, `usePeriodFigures` (today), `useSessions` (period, comparison, ten weeks), `useLedgerPage` (activity), `useAttention`, `overview-display.ts` | none (links into Attendance and Students; wa.me reminder links) |
+| Students `_console.students.index.tsx` | `student_list` (balances, segments, balance filter, paged), `useAttendanceRates` | Add student (Supabase); CSV export (every matching page) |
+| Student profile `_console.students.$id.tsx` | Student, enrollments, `useStudentEntries`, `useBalances`, `usePackageLeft`, `useSessions` (history) | Edit student, enroll / end enrollment, per-student rule (Supabase); sell package, record payment, correct entry (save queue) |
+| Classes `_console.classes.tsx` | Catalog | New / Edit class, rule editor (Supabase); Demo catalog read-only |
+| Attendance `_console.attendance.tsx` | `useSessions` (live, with postings), `usePackageLeft`, rules, outcome preview | Marks per student, Mark all present (unmarked only), finalize, amend with reason (save queue) |
+| Finance `_console.finance.tsx` | `useFinance`, `useLedgerPage` | Record payment, Correct (save queue); CSV export (`useLedgerExport`) |
+| Teachers `_console.teachers.tsx` | Teachers and pay rules | Add / Edit (Supabase) for real centers; no payout statement or settlement |
+| Reports `_console.reports.tsx` | Links to Finance and Students exports | none |
+| Communications `_console.communications.tsx` | `useAttention` (owing guardians) | wa.me click-to-chat links |
+| Settings `_console.settings.tsx` | `useCenter` | Language, theme |
+| Shell `shell.tsx`, `command-search.tsx`, `unsaved.tsx` | Students, classes, `useAttention`, save queue | Retry unsaved changes |
 
 ## Arabic and RTL
 
 - `I18nProvider` (`src/lib/i18n.tsx`): `t(key, vars)` looks the English string up in one merged map
   (`arBase` + `arExtra` in `i18n-ar.ts` + `arUi` in `i18n-ar-ui.ts`); a missing key falls back to English.
-  Keys are the English source strings. Default language is **English**; the choice is saved in `localStorage`
+  Keys are the English source strings. Default language is **Arabic**, right to left (the server HTML is
+  `<html lang="ar" dir="rtl">`; `langBootScript` applies a saved English choice before first paint); the choice is saved in `localStorage`
   (`centeros-lang`) and sets `<html lang dir>`.
 - `src/lib/l10n.ts`: localized dates, times, weekdays, rule summaries (`ruleSummary`), billing outcomes
   (`outcomeText`), ledger notes (`noteText`), error text. `src/lib/format.ts`: `formatMoney` (`EGP 1,200` /

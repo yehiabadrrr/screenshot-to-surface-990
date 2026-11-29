@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attendanceRate, studentBalance, teacherPayout } from "./finance";
+import { attendanceRate, studentBalance, teacherPayout } from "./money-engine";
 
 const inputs = { sessions: 12, attendingStudentSessions: 180, collectedTuition: 36000 };
 

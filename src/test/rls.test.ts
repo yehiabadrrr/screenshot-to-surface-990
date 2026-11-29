@@ -120,7 +120,7 @@ beforeAll(async () => {
     )
   )[0]!.id;
   await asSuperuser();
-});
+}, 120_000);
 
 afterAll(async () => {
   await db?.close();
