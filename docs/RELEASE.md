@@ -179,6 +179,22 @@ Record each production release here: date, migrations applied, who applied them,
 | 2026-11-28 | `20261127090000` … `20261128130000` (7 migrations: step 2, schema v2) | yehiabadrrr, with Claude Code | Test project first: counts, 300 balances to the piastre, ledger UPDATE/DELETE refused. Production: read-only JSON backup (no Docker), history 11/11 in sync, 300 students unchanged, no `admin` left, 300 guardians, ledger UPDATE/DELETE/TRUNCATE refused. PR #1 merged as `3e7aa66` after CI; published in Lovable; smoke test: `/demo` and the signed-in console (Overview, Students, Classes, Teachers, Finance, Attendance, Settings) load. Not checked: creating a class and a teacher (no customer center in production). Checked on the test project on 28 November 2026 with step 3 (live suite and in the browser). |
 | 2026-11-28 | `20261128200000`, `20261128210000` (step 3: sign-in, invitations, devices, PINs) + production auth settings (anonymous sign-ins on, redirect URLs) | yehiabadrrr, with Claude Code | Test project first: both migrations, auth settings, live RLS suite 13/13 twice (one phone user per role in two centers; creating a teacher and a class included), browser walkthrough in Arabic at 375 px (code sign-in, onboarding, teacher + class, invitation link, PIN, device pairing, writes name the PIN person), Demo Center 12/18/300, ledger UPDATE/DELETE refused. Production: read-only JSON backup, history 13/13 in sync, 300 students unchanged, new tables and functions present, TRUNCATE on the ledger refused, `config push` changed exactly the 2 declared properties. PR #3 merged as `cea8335` after CI; published in Lovable. Smoke test found that Sign out froze the page (redirect loop); fixed in PR #4 and published. Live checks after the fix: `/demo` without sign-in; signed-in Overview, Students, Classes, Teachers, Settings, Attendance load; Sign out lands on `/login`; email sign-in by link works end to end. Not checked on production: creating a class and a teacher (only the read-only Demo Center exists there; checked on the test project). |
 
+### Step 4 (the console on real data), not released yet
+
+The first release that writes real money to production. In addition to sections 1–4:
+
+- **Backup first (3.1): a full backup only** (Docker `db dump`, a Supabase backup from the last 24 hours, or native
+  `pg_dump`). As of 29 November 2026 none is available: Docker is not installed and production lists no backups.
+- Pending migration: `20261129100000_step4_money_writes_read_models` (keyed money writes, `mark_attendance`,
+  `finance_summaries`, `ledger_lines`, `student_list`, `package_balances`, `student_attendance_rates`, realtime on
+  `attendance` and `sessions`; `approve_session`, `amend_attendance` and `sell_package` recreated with an optional
+  key; fixes `amend_attendance` posting nothing for unmarked → billable). Additive for data: no row changes.
+- Test project: `npm run test:rls-live` includes "two devices record payments and approve a session"; then by hand,
+  in Arabic at 375 px, on two browsers signed in to the same center: record a payment on one and see it on the
+  other after a refresh; mark different students in one session on both at once; finalize; turn the network off,
+  record a payment, see "not saved yet", turn it back on and Retry (one entry, not two).
+- After publishing: the header shows no "demo data" strip for real centers; `/demo` still opens without sign-in.
+
 ### Step 3 (sign-in and roles), released 28 November 2026
 
 Production was at `20261128130000`. Applied, in order:
