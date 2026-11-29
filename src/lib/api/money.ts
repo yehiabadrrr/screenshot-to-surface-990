@@ -23,147 +23,172 @@ const text = (max: number) =>
     .optional()
     .transform((v) => (v ? v : undefined));
 
-type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
-/** One server function: validated input, the signed-in user's client, a JSON result typed as `R` for callers. */
-const fn = <S extends z.ZodTypeAny, R>(
-  schema: S,
-  run: (db: Parameters<typeof q.listLines>[0], d: z.output<S>) => Promise<R>,
-) =>
-  createServerFn({ method: "POST" })
-    .middleware([requireSupabaseAuth])
-    .validator((d: unknown) => schema.parse(d) as z.output<S>)
-    .handler(
-      async ({ data, context }) =>
-        JSON.parse(JSON.stringify(await run(context.supabase, data))) as Json,
-    ) as unknown as (opts: { data: z.input<S> }) => Promise<R>;
+/**
+ * Server functions return plain JSON. Written out one by one at the top level: TanStack Start compiles only
+ * `createServerFn(...).handler(...)` calls it can see there into server endpoints (a wrapper function would run the
+ * handler in the browser, without the auth middleware).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const json = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as any;
 
-export const listLedgerLines = fn(
-  z.object({
-    ...center,
-    from: day.optional(),
-    to: day.optional(),
-    branchId: uuid.optional(),
-    studentId: uuid.optional(),
-    types: z.array(entryType).max(6).optional(),
-    method: method.optional(),
-    reversed: z.boolean().optional(),
-    page: z.number().int().min(0).max(100000),
-    pageSize: z.number().int().min(1).max(1000),
-  }),
-  (db, d) => q.listLines(db, d),
-);
+const listLedgerLinesInput = z.object({
+  ...center,
+  from: day.optional(),
+  to: day.optional(),
+  branchId: uuid.optional(),
+  studentId: uuid.optional(),
+  types: z.array(entryType).max(6).optional(),
+  method: method.optional(),
+  reversed: z.boolean().optional(),
+  page: z.number().int().min(0).max(100000),
+  pageSize: z.number().int().min(1).max(1000),
+});
+export const listLedgerLines = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => listLedgerLinesInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.listLines(context.supabase, d)));
 
-export const getReversedAmong = fn(z.object({ ...center, ids: z.array(uuid).max(1000) }), (db, d) =>
-  q.reversedAmong(db, d.centerId, d.ids),
-);
+const getReversedAmongInput = z.object({ ...center, ids: z.array(uuid).max(1000) });
+export const getReversedAmong = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getReversedAmongInput.parse(d))
+  .handler(async ({ data: d, context }) =>
+    json(await q.reversedAmong(context.supabase, d.centerId, d.ids)),
+  );
 
-export const getBalances = fn(
-  z.object({ ...center, studentIds: z.array(uuid).max(500) }),
-  (db, d) => q.balancesOf(db, d.centerId, d.studentIds),
-);
+const getBalancesInput = z.object({ ...center, studentIds: z.array(uuid).max(500) });
+export const getBalances = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getBalancesInput.parse(d))
+  .handler(async ({ data: d, context }) =>
+    json(await q.balancesOf(context.supabase, d.centerId, d.studentIds)),
+  );
 
-export const getOwing = fn(
-  z.object({
-    ...center,
-    asOf: day,
-    branchId: uuid.optional(),
-    limit: z.number().int().min(1).max(500),
-  }),
-  (db, d) => q.owingAsOf(db, d),
-);
+const getOwingInput = z.object({
+  ...center,
+  asOf: day,
+  branchId: uuid.optional(),
+  limit: z.number().int().min(1).max(500),
+});
+export const getOwing = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getOwingInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.owingAsOf(context.supabase, d)));
 
-export const getFinanceSummaries = fn(
-  z.object({
-    ...center,
-    windows: z
-      .array(z.object({ from: day, to: day }))
-      .min(1)
-      .max(24),
-    branchId: uuid.optional(),
-  }),
-  (db, d) => q.financeSummaries(db, d),
-);
+const getFinanceSummariesInput = z.object({
+  ...center,
+  windows: z
+    .array(z.object({ from: day, to: day }))
+    .min(1)
+    .max(24),
+  branchId: uuid.optional(),
+});
+export const getFinanceSummaries = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getFinanceSummariesInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.financeSummaries(context.supabase, d)));
 
-export const getTeacherPayables = fn(
-  z.object({ ...center, months: z.array(day).max(24) }),
-  (db, d) => q.teacherPayables(db, d.centerId, d.months),
-);
+const getTeacherPayablesInput = z.object({ ...center, months: z.array(day).max(24) });
+export const getTeacherPayables = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getTeacherPayablesInput.parse(d))
+  .handler(async ({ data: d, context }) =>
+    json(await q.teacherPayables(context.supabase, d.centerId, d.months)),
+  );
 
-export const getPackageBalances = fn(
-  z.object({ ...center, studentIds: z.array(uuid).max(500).optional() }),
-  (db, d) => q.packageBalances(db, d.centerId, d.studentIds),
-);
+const getPackageBalancesInput = z.object({
+  ...center,
+  studentIds: z.array(uuid).max(500).optional(),
+});
+export const getPackageBalances = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getPackageBalancesInput.parse(d))
+  .handler(async ({ data: d, context }) =>
+    json(await q.packageBalances(context.supabase, d.centerId, d.studentIds)),
+  );
 
-export const getAttendanceRates = fn(
-  z.object({ ...center, studentIds: z.array(uuid).max(500) }),
-  (db, d) => q.attendanceRates(db, d.centerId, d.studentIds),
-);
+const getAttendanceRatesInput = z.object({ ...center, studentIds: z.array(uuid).max(500) });
+export const getAttendanceRates = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getAttendanceRatesInput.parse(d))
+  .handler(async ({ data: d, context }) =>
+    json(await q.attendanceRates(context.supabase, d.centerId, d.studentIds)),
+  );
 
-export const getSessions = fn(
-  z.object({
-    ...center,
-    from: day,
-    to: day,
-    studentId: uuid.optional(),
-    classIds: z.array(uuid).max(50).optional(),
-    withPostings: z.boolean().optional(),
-  }),
-  (db, d) => q.sessionsBetween(db, d),
-);
+const getSessionsInput = z.object({
+  ...center,
+  from: day,
+  to: day,
+  studentId: uuid.optional(),
+  classIds: z.array(uuid).max(50).optional(),
+  withPostings: z.boolean().optional(),
+});
+export const getSessions = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getSessionsInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.sessionsBetween(context.supabase, d)));
 
 /* writes: every one carries the idempotency key of its form submission */
 
-export const recordPayment = fn(
-  z.object({
-    key: uuid,
-    ...center,
-    studentId: uuid,
-    amountPiastres: z.number().int().positive().max(100_000_000_00),
-    method,
-    classId: uuid.optional(),
-    reference: text(60),
-    note: text(300),
-  }),
-  (db, d) => q.recordPayment(db, d),
-);
+const recordPaymentInput = z.object({
+  key: uuid,
+  ...center,
+  studentId: uuid,
+  amountPiastres: z.number().int().positive().max(100_000_000_00),
+  method,
+  classId: uuid.optional(),
+  reference: text(60),
+  note: text(300),
+});
+export const recordPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => recordPaymentInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.recordPayment(context.supabase, d)));
 
-export const correctEntry = fn(
-  z.object({
-    reversalKey: uuid,
-    replacementKey: uuid,
-    entryId: uuid,
-    reason: z.string().trim().min(1).max(300),
-    amountPiastres: z.number().int().positive().max(100_000_000_00).optional(),
-  }),
-  (db, d) => q.correctEntry(db, d),
-);
+const correctEntryInput = z.object({
+  reversalKey: uuid,
+  replacementKey: uuid,
+  entryId: uuid,
+  reason: z.string().trim().min(1).max(300),
+  amountPiastres: z.number().int().positive().max(100_000_000_00).optional(),
+});
+export const correctEntry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => correctEntryInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.correctEntry(context.supabase, d)));
 
-export const sellPackage = fn(z.object({ key: uuid, enrollmentId: uuid }), (db, d) =>
-  q.sellPackage(db, d),
-);
+const sellPackageInput = z.object({ key: uuid, enrollmentId: uuid });
+export const sellPackage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => sellPackageInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.sellPackage(context.supabase, d)));
 
-export const markAttendance = fn(
-  z.object({
-    ...center,
-    classId: uuid,
-    date: day,
-    marks: z.record(uuid, status.nullable()),
-    onlyUnmarked: z.boolean().optional(),
-  }),
-  (db, d) => q.markAttendance(db, d),
-);
+const markAttendanceInput = z.object({
+  ...center,
+  classId: uuid,
+  date: day,
+  marks: z.record(uuid, status.nullable()),
+  onlyUnmarked: z.boolean().optional(),
+});
+export const markAttendance = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => markAttendanceInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.markAttendance(context.supabase, d)));
 
-export const approveSession = fn(z.object({ key: uuid, sessionId: uuid }), (db, d) =>
-  q.approveSession(db, d),
-);
+const approveSessionInput = z.object({ key: uuid, sessionId: uuid });
+export const approveSession = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => approveSessionInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.approveSession(context.supabase, d)));
 
-export const amendAttendance = fn(
-  z.object({
-    key: uuid,
-    sessionId: uuid,
-    studentId: uuid,
-    status,
-    reason: z.string().trim().min(1).max(300),
-  }),
-  (db, d) => q.amendAttendance(db, d),
-);
+const amendAttendanceInput = z.object({
+  key: uuid,
+  sessionId: uuid,
+  studentId: uuid,
+  status,
+  reason: z.string().trim().min(1).max(300),
+});
+export const amendAttendance = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => amendAttendanceInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.amendAttendance(context.supabase, d)));
