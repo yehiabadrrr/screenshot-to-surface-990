@@ -92,6 +92,8 @@ export async function writeClass(db: Db, data: z.output<typeof saveClassInput>):
     branch_id: data.branchId,
     teacher_id: data.teacherId,
     name: data.name,
+    subject: data.subject,
+    grade: data.grade,
     kind: data.kind,
     capacity: data.capacity,
     active: data.active,

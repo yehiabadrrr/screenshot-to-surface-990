@@ -107,20 +107,6 @@ export const approveInvitation = invitationAction("approve_invitation");
 export const rejectInvitation = invitationAction("reject_invitation");
 export const revokeInvitation = invitationAction("revoke_invitation");
 
-/** Owner removes a staff member or a device from the center (RLS: owners only; the last owner stays). */
-export const removeMember = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator((d: unknown) => z.object({ centerId: uuid, userId: uuid }).parse(d))
-  .handler(async ({ data, context }) => {
-    const { error, count } = await context.supabase
-      .from("memberships")
-      .delete({ count: "exact" })
-      .eq("center_id", data.centerId)
-      .eq("user_id", data.userId);
-    if (error || !count) return fail(error, "Could not remove this person.");
-    return true;
-  });
-
 export const setMyPin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) =>

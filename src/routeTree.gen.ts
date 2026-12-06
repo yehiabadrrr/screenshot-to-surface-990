@@ -17,11 +17,13 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as ConsoleAttendanceRouteImport } from './routes/_console.attendance'
 import { Route as ConsoleClassesRouteImport } from './routes/_console.classes'
 import { Route as ConsoleCommunicationsRouteImport } from './routes/_console.communications'
 import { Route as ConsoleFinanceRouteImport } from './routes/_console.finance'
+import { Route as ConsoleMembersRouteImport } from './routes/_console.members'
 import { Route as ConsoleOverviewRouteImport } from './routes/_console.overview'
 import { Route as ConsoleReportsRouteImport } from './routes/_console.reports'
 import { Route as ConsoleSettingsRouteImport } from './routes/_console.settings'
@@ -69,6 +71,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SetupRoute = SetupRouteImport.update({
+  id: '/setup',
+  path: '/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
@@ -92,6 +99,11 @@ const ConsoleCommunicationsRoute = ConsoleCommunicationsRouteImport.update({
 const ConsoleFinanceRoute = ConsoleFinanceRouteImport.update({
   id: '/finance',
   path: '/finance',
+  getParentRoute: () => ConsoleRoute,
+} as any)
+const ConsoleMembersRoute = ConsoleMembersRouteImport.update({
+  id: '/members',
+  path: '/members',
   getParentRoute: () => ConsoleRoute,
 } as any)
 const ConsoleOverviewRoute = ConsoleOverviewRouteImport.update({
@@ -138,11 +150,13 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
   '/attendance': typeof ConsoleAttendanceRoute
   '/classes': typeof ConsoleClassesRoute
   '/communications': typeof ConsoleCommunicationsRoute
   '/finance': typeof ConsoleFinanceRoute
+  '/members': typeof ConsoleMembersRoute
   '/overview': typeof ConsoleOverviewRoute
   '/reports': typeof ConsoleReportsRoute
   '/settings': typeof ConsoleSettingsRoute
@@ -159,11 +173,13 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
   '/attendance': typeof ConsoleAttendanceRoute
   '/classes': typeof ConsoleClassesRoute
   '/communications': typeof ConsoleCommunicationsRoute
   '/finance': typeof ConsoleFinanceRoute
+  '/members': typeof ConsoleMembersRoute
   '/overview': typeof ConsoleOverviewRoute
   '/reports': typeof ConsoleReportsRoute
   '/settings': typeof ConsoleSettingsRoute
@@ -182,11 +198,13 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/setup': typeof SetupRoute
   '/signup': typeof SignupRoute
   '/_console/attendance': typeof ConsoleAttendanceRoute
   '/_console/classes': typeof ConsoleClassesRoute
   '/_console/communications': typeof ConsoleCommunicationsRoute
   '/_console/finance': typeof ConsoleFinanceRoute
+  '/_console/members': typeof ConsoleMembersRoute
   '/_console/overview': typeof ConsoleOverviewRoute
   '/_console/reports': typeof ConsoleReportsRoute
   '/_console/settings': typeof ConsoleSettingsRoute
@@ -205,11 +223,13 @@ export interface FileRouteTypes {
     | '/login'
     | '/onboarding'
     | '/reset-password'
+    | '/setup'
     | '/signup'
     | '/attendance'
     | '/classes'
     | '/communications'
     | '/finance'
+    | '/members'
     | '/overview'
     | '/reports'
     | '/settings'
@@ -226,11 +246,13 @@ export interface FileRouteTypes {
     | '/login'
     | '/onboarding'
     | '/reset-password'
+    | '/setup'
     | '/signup'
     | '/attendance'
     | '/classes'
     | '/communications'
     | '/finance'
+    | '/members'
     | '/overview'
     | '/reports'
     | '/settings'
@@ -248,11 +270,13 @@ export interface FileRouteTypes {
     | '/login'
     | '/onboarding'
     | '/reset-password'
+    | '/setup'
     | '/signup'
     | '/_console/attendance'
     | '/_console/classes'
     | '/_console/communications'
     | '/_console/finance'
+    | '/_console/members'
     | '/_console/overview'
     | '/_console/reports'
     | '/_console/settings'
@@ -271,6 +295,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   OnboardingRoute: typeof OnboardingRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  SetupRoute: typeof SetupRoute
   SignupRoute: typeof SignupRoute
   InviteTokenRoute: typeof InviteTokenRoute
 }
@@ -333,6 +358,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/setup': {
+      id: '/setup'
+      path: '/setup'
+      fullPath: '/setup'
+      preLoaderRoute: typeof SetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/signup': {
       id: '/signup'
       path: '/signup'
@@ -366,6 +398,13 @@ declare module '@tanstack/react-router' {
       path: '/finance'
       fullPath: '/finance'
       preLoaderRoute: typeof ConsoleFinanceRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
+    '/_console/members': {
+      id: '/_console/members'
+      path: '/members'
+      fullPath: '/members'
+      preLoaderRoute: typeof ConsoleMembersRouteImport
       parentRoute: typeof ConsoleRoute
     }
     '/_console/overview': {
@@ -425,6 +464,7 @@ interface ConsoleRouteChildren {
   ConsoleClassesRoute: typeof ConsoleClassesRoute
   ConsoleCommunicationsRoute: typeof ConsoleCommunicationsRoute
   ConsoleFinanceRoute: typeof ConsoleFinanceRoute
+  ConsoleMembersRoute: typeof ConsoleMembersRoute
   ConsoleOverviewRoute: typeof ConsoleOverviewRoute
   ConsoleReportsRoute: typeof ConsoleReportsRoute
   ConsoleSettingsRoute: typeof ConsoleSettingsRoute
@@ -438,6 +478,7 @@ const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleClassesRoute: ConsoleClassesRoute,
   ConsoleCommunicationsRoute: ConsoleCommunicationsRoute,
   ConsoleFinanceRoute: ConsoleFinanceRoute,
+  ConsoleMembersRoute: ConsoleMembersRoute,
   ConsoleOverviewRoute: ConsoleOverviewRoute,
   ConsoleReportsRoute: ConsoleReportsRoute,
   ConsoleSettingsRoute: ConsoleSettingsRoute,
@@ -458,6 +499,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   OnboardingRoute: OnboardingRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  SetupRoute: SetupRoute,
   SignupRoute: SignupRoute,
   InviteTokenRoute: InviteTokenRoute,
 }

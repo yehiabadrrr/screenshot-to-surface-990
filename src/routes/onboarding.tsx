@@ -39,7 +39,7 @@ function Onboarding() {
   });
 
   if (status === "signedOut") return <Navigate to="/login" />;
-  if (centers.data?.length) return <Navigate to="/overview" />;
+  if (centers.data?.length && !busy) return <Navigate to="/overview" />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -55,9 +55,15 @@ function Onboarding() {
     setErrors({});
     setBusy(true);
     try {
-      await createCenter({ data: parsed.data });
+      const id = await createCenter({ data: parsed.data });
+      try {
+        localStorage.setItem("markazly-center", id);
+      } catch {
+        /* the console falls back to the first center */
+      }
       await qc.invalidateQueries({ queryKey: ["centers"] });
-      void navigate({ to: "/overview", replace: true });
+      // Next: how the center already works (the setup wizard), then the console.
+      void navigate({ to: "/setup", search: { center: id }, replace: true });
     } catch (err) {
       setError(t(errorMessage(err, "Could not create the center.")));
     } finally {

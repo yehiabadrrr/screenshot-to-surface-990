@@ -32,3 +32,9 @@ export const waLink = (local: string | null | undefined, text: string) =>
 
 /** A typed one-time code (Arabic digits allowed) → ASCII digits only. */
 export const normalizeCode = (input: string) => foldDigits(input ?? "").replace(/\D/g, "");
+
+/** A phone field's value: "" → null (no number); a valid number → 01xxxxxxxxx; anything else → false. */
+export function parsePhone(v: string): string | null | false {
+  if (!foldDigits(v ?? "").trim()) return null;
+  return normalizeEgyptianMobile(v) ?? false;
+}

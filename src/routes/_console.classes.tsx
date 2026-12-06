@@ -19,6 +19,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { ClassDialog } from "@/components/app/class-dialog";
+import { ExtrasSection } from "@/components/app/extras-section";
 import { useCenter } from "@/lib/center-context";
 import { errorMessage } from "@/lib/students/queries";
 import { toast } from "sonner";
@@ -30,6 +31,7 @@ import {
   Meter,
   MiniStat,
   EmptyState,
+  LedgerCode,
   tintDot,
   tintFor,
 } from "@/components/app/ui";
@@ -85,6 +87,13 @@ function ClassesPage() {
   const [draft, setDraft] = useState<BillingRule | null>(null);
   const [error, setError] = useState("");
   const inBranch = (c: ClassItem) => branch === "all" || c.branch === branch;
+  // Closed classes stay listed so they can be reopened; their history stays.
+  const branchIds = useCenter().branches;
+  const closed = (catalogData?.rows.classes ?? []).filter(
+    (r) =>
+      !r.active &&
+      (branch === "all" || branchIds.find((b) => b.id === r.branch_id)?.name === branch),
+  );
   const scoped = classes.filter(inBranch);
   const rows = scoped.filter((c) => kind === "all" || c.kind === kind);
   const roster = useMemo(() => {
@@ -97,7 +106,7 @@ function ClassesPage() {
   const enrolledIn = (id: string) => roster.get(id)?.length ?? 0;
   const totalEnrolled = scoped.reduce((s, c) => s + enrolledIn(c.id), 0);
   const totalCapacity = scoped.reduce((s, c) => s + c.capacity, 0);
-  const ruleMix = { monthly: 0, per_session: 0, package: 0 };
+  const ruleMix = { monthly: 0, per_session: 0, package: 0, term: 0 };
   for (const c of scoped) ruleMix[classRule(c.id).kind]++;
   const openEdit = (c: ClassItem) => {
     setEdit(c);
@@ -170,11 +179,20 @@ function ClassesPage() {
           icon={Receipt}
           label={t("Billing rules")}
           value={fmtNum(scoped.length, lang)}
-          hint={t("{m} monthly · {s} per session · {p} package", {
-            m: fmtNum(ruleMix.monthly, lang),
-            s: fmtNum(ruleMix.per_session, lang),
-            p: fmtNum(ruleMix.package, lang),
-          })}
+          hint={
+            ruleMix.term
+              ? t("{m} monthly · {s} per session · {p} package · {x} term", {
+                  m: fmtNum(ruleMix.monthly, lang),
+                  s: fmtNum(ruleMix.per_session, lang),
+                  p: fmtNum(ruleMix.package, lang),
+                  x: fmtNum(ruleMix.term, lang),
+                })
+              : t("{m} monthly · {s} per session · {p} package", {
+                  m: fmtNum(ruleMix.monthly, lang),
+                  s: fmtNum(ruleMix.per_session, lang),
+                  p: fmtNum(ruleMix.package, lang),
+                })
+          }
         />
       </div>
 
@@ -204,7 +222,21 @@ function ClassesPage() {
 
       {rows.length === 0 ? (
         <div className="surface">
-          <EmptyState icon={BookOpen} title={t("No classes in this branch")} />
+          <EmptyState
+            icon={BookOpen}
+            title={t(classes.length ? "No classes in this branch" : "No classes yet")}
+            {...(persistedCatalog && canManageCatalog && !classes.length
+              ? {
+                  hint: t("Add your first class: its name, branch and how students pay."),
+                  action: (
+                    <Button onClick={() => setClassDialog({})}>
+                      <Plus />
+                      {t("New class")}
+                    </Button>
+                  ),
+                }
+              : {})}
+          />
         </div>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
@@ -293,6 +325,32 @@ function ClassesPage() {
         </DialogContent>
       </Dialog>
 
+      {closed.length > 0 && (
+        <section className="mt-6">
+          <h2 className="mb-2 text-sm font-medium text-muted-foreground">{t("Closed classes")}</h2>
+          <ul className="surface divide-y">
+            {closed.map((r) => (
+              <li key={r.id} className="flex items-center gap-3 px-4 py-2.5 opacity-80">
+                <bdi className="min-w-0 flex-1 truncate text-sm">{r.name}</bdi>
+                <LedgerCode code={r.class_code} />
+                {canManageCatalog && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setClassDialog({ code: r.class_code })}
+                  >
+                    <Pencil />
+                    {t("Edit")}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <ExtrasSection />
+
       {classDialog && catalogData && (
         <ClassDialog
           key={classDialog.code ?? "new"}
@@ -339,7 +397,9 @@ function ClassCard({
       ? CalendarDays
       : rule.kind === "per_session"
         ? CalendarCheck
-        : PackageCheck;
+        : rule.kind === "term"
+          ? Receipt
+          : PackageCheck;
   return (
     <article className="surface group flex min-w-0 flex-col overflow-hidden transition-colors hover:border-input">
       <div className="relative flex items-start justify-between gap-3 px-4 pt-4 pb-1">

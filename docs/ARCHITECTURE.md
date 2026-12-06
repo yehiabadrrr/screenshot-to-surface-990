@@ -1,7 +1,7 @@
-# Markazly architecture (as of 29 November 2026, step 4: the console on real data)
+# Markazly architecture (as of 29 November 2026, step 5: editable setup and a guided start)
 
-This describes branch `step-4-data`. Real centers keep money and attendance in Supabase; the Demo Center and
-`/demo` keep them in the browser. Migration `20261129100000` is not applied to any project yet.
+This describes branch `step-5-setup`. Real centers keep money and attendance in Supabase; the Demo Center and
+`/demo` keep them in the browser. Migration `20261130090000` (step 5) is applied to the test project only.
 
 ## Stack
 
@@ -24,7 +24,8 @@ This describes branch `step-4-data`. Real centers keep money and attendance in S
 | `index.tsx` | `/` | Landing page (light/dark), CTA to `/demo` |
 | `demo.tsx` | `/demo` | Sets the session flag (`enterDemo`, `src/lib/demo-mode.tsx`) and redirects to `/overview` |
 | `login.tsx` | `/login` | One-time code by SMS (`VITE_AUTH_CHANNEL=sms`) or email, Egyptian numbers with Arabic digits (`src/lib/phone.ts`); name asked once. No passwords: `signup`, `forgot-password`, `reset-password` redirect here. Signed out 30 days after the code (`src/lib/auth-session.ts`) |
-| `onboarding.tsx` | `/onboarding` | First center (name + first branch) via `createCenter`; the creator is owner |
+| `onboarding.tsx` | `/onboarding` | First center (name + first branch) via `createCenter`; the creator is owner; then `/setup` |
+| `setup.tsx` | `/setup` | Setup wizard (owner): "how do students pay?" and "how are teachers paid?" become `centers.preset_billing` / `preset_pay`, the starting model of new class and teacher forms (`src/lib/setup/presets.ts`); Skip allowed |
 | `invite.$token.tsx` | `/invite/$token` | Invitation link from WhatsApp: sign in, preview, accept; teacher-invited assistants wait for the owner |
 | `device.tsx` | `/device` | Pairs a shared front-desk device (anonymous account) with the owner's one-time code |
 | `_console.tsx` | layout | Guard + shell. Loads the user's centers (`getMyCenters`), students, and the persisted catalog for customer centers, then mounts `LedgerProvider`. On a shared device, `DeviceGate` (`src/components/app/device-gate.tsx`) shows the PIN screen until someone switches in; that person is the console's user. `RoleGuard` sends screens a role may not open to its home (`src/lib/access.ts`, mirroring RLS) |
@@ -134,11 +135,21 @@ amendment reverses the linked entry and posts the new outcome dated today, only 
 Monthly fees for real centers are posted only when a student joins after the 1st (`enrollments_invoice_on_join`);
 nothing calls `post_monthly_invoices` on the 1st yet.
 
+Term fee (`term {price, installments}`): attendance bills nothing; installment k is due k − 1 months after the term
+starts (`enrollments.term_from`: the enrollment's start, or the day its rule became a term fee) and is
+floor(price / n), the last taking the remainder (`termInstallmentPiastres` / `term_installment_piastres`). Each is
+posted once (unique per enrollment and number), dated the day it is posted so closed months never change: the first
+on enrollment, the rest by `post_due_installments`, which the console calls once a day per browser.
+
+Extras (`extras` table; `src/lib/extras.ts`): booklets, exam and registration fees, charged by `charge_extra` as one
+invoice of price × quantity with the form's idempotency key. Add student offers the registration fee, ticked.
+
 ## Teacher pay
 
 Real centers: `teacher_payables_monthly`. Pay follows who taught each approved session (`sessions.teacher_id`),
 per the rule in force on the month's last day: fixed monthly, per session, per present student, or a percentage
-of the collections of the classes taught (shared by sessions taught). Demo: `payableOf(teacher, collected)` in the
+of the collections of the classes taught (shared by sessions taught), or room rent (that collections share minus
+rent × sessions taught, not clamped: negative means the teacher owes the center). Demo: `payableOf(teacher, collected)` in the
 engine, with the sample session and attendance counts in `data.ts`. Payouts are never recorded as paid in the UI.
 
 ## Screens
@@ -147,14 +158,16 @@ engine, with the sample session and attendance counts in `data.ts`. Payouts are 
 | --- | --- | --- |
 | Overview `_console.overview.tsx` | `useFinance`, `usePeriodFigures` (today), `useSessions` (period, comparison, ten weeks), `useLedgerPage` (activity), `useAttention`, `overview-display.ts` | none (links into Attendance and Students; wa.me reminder links) |
 | Students `_console.students.index.tsx` | `student_list` (balances, segments, balance filter, paged), `useAttendanceRates` | Add student (Supabase); CSV export (every matching page) |
-| Student profile `_console.students.$id.tsx` | Student, enrollments, `useStudentEntries`, `useBalances`, `usePackageLeft`, `useSessions` (history) | Edit student, enroll / end enrollment, per-student rule (Supabase); sell package, record payment, correct entry (save queue) |
-| Classes `_console.classes.tsx` | Catalog | New / Edit class, rule editor (Supabase); Demo catalog read-only |
+| Student profile `_console.students.$id.tsx` | Student, enrollments, `useStudentEntries`, `useBalances`, `usePackageLeft`, `useSessions` (history) | Edit student, enroll / end enrollment, per-student rule (Supabase); sell package, record payment, correct entry, charge an extra (save queue) |
+| Classes `_console.classes.tsx` | Catalog, `useExtras` | New / Edit class (required: name, branch, price; the rest under More details), rule editor incl. term fee in installments, closed classes reopened; Extras and fees (owner, accountant); Demo catalog read-only |
 | Attendance `_console.attendance.tsx` | `useSessions` (live, with postings), `usePackageLeft`, rules, outcome preview | Marks per student, Mark all present (unmarked only), finalize, amend with reason (save queue) |
 | Finance `_console.finance.tsx` | `useFinance`, `useLedgerPage` | Record payment, Correct (save queue); CSV export (`useLedgerExport`) |
-| Teachers `_console.teachers.tsx` | Teachers and pay rules | Add / Edit (Supabase) for real centers; no payout statement or settlement |
+| Teachers `_console.teachers.tsx` | Teachers and pay rules | Add / Edit (required: name, pay rule from the preset; phone, subjects, branch, active under More details); former teachers listed to reactivate; no payout statement or settlement |
 | Reports `_console.reports.tsx` | Links to Finance and Students exports | none |
 | Communications `_console.communications.tsx` | `useAttention` (owing guardians) | wa.me click-to-chat links |
-| Settings `_console.settings.tsx` | `useCenter` | Language, theme |
+| Settings `_console.settings.tsx` | `useCenter` | Owner: center name, logo (`centers.logo_data`, resized in the browser), default language, branches (add, rename), presets; everyone: language, theme, PIN |
+| Members `_console.members.tsx` | `center_staff`, `list_invitations` | Owner: invite (WhatsApp link), change role (`set_member_role`), deactivate / reactivate, approve assistants, pair and unpair devices |
+| Home screens (Overview, Students, Attendance) | `center_progress` | First-day checklist per role (`src/lib/setup/checklist.ts`), dismissible per person and center in this browser |
 | Shell `shell.tsx`, `command-search.tsx`, `unsaved.tsx` | Students, classes, `useAttention`, save queue | Retry unsaved changes |
 
 ## Arabic and RTL

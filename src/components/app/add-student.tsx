@@ -22,6 +22,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { RuleEditor, ruleIsValid } from "./rule-editor";
+import { useExtras } from "@/lib/setup/queries";
+import { registrationFee } from "@/lib/extras";
+import { useMoneyWrites } from "@/lib/money/hooks";
+import { newKey } from "@/lib/money/save-queue";
+import { formatMoney } from "@/lib/format";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useLedger } from "@/lib/ledger-store";
 import type { BillingRule } from "@/lib/money-engine";
@@ -58,6 +63,11 @@ export function AddStudent({
   const [own, setOwn] = useState<Record<string, BillingRule>>({});
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState("");
+  // The center's registration fee, ticked by default ("nothing typed twice"); charged once the student exists.
+  const regFee = registrationFee(useExtras().data);
+  const [chargeReg, setChargeReg] = useState(true);
+  const [regKey, setRegKey] = useState(newKey);
+  const writes = useMoneyWrites();
   const errors = contactErrors(name, phone, guardianPhone);
   const reset = () => {
     setStep(0);
@@ -71,6 +81,8 @@ export function AddStudent({
     setOwn({});
     setAttempted(false);
     setError("");
+    setChargeReg(true);
+    setRegKey(newKey());
     create.reset();
   };
   const validate = () => {
@@ -130,6 +142,15 @@ export function AddStudent({
         for (const [cid, rule] of Object.entries(own))
           await setEnrollmentRule(row.student_code, cid, rule);
       }
+      if (regFee && chargeReg)
+        try {
+          writes.chargeExtra(row.student_code, regFee, 1, regKey, {
+            studentUuid: row.id,
+            branch: branches.find((b) => b.id === branchId)?.name ?? "",
+          });
+        } catch (err) {
+          toast.error(t(errorMessage(err, "Could not save the charge.")));
+        }
       toast.success(t("{name} saved as {id}", { name: row.name, id: row.student_code }), {
         description: t(
           publicDemo
@@ -348,6 +369,15 @@ export function AddStudent({
               </li>
             ))}
           </ul>
+          {regFee && (
+            <label className="flex min-h-11 items-center gap-2 border-t pt-3 text-sm">
+              <Checkbox checked={chargeReg} onCheckedChange={(c) => setChargeReg(c === true)} />
+              <span>
+                {t("Charge {name}", { name: regFee.name })} ·{" "}
+                <bdi className="font-medium">{formatMoney(regFee.price, lang)}</bdi>
+              </span>
+            </label>
+          )}
         </div>
       )}
       {error && (

@@ -14,6 +14,11 @@ export const billingRuleInput = z.discriminatedUnion("kind", [
     price: positiveMoney,
     countNoShow: z.boolean(),
   }),
+  z.object({
+    kind: z.literal("term"),
+    price: positiveMoney,
+    installments: z.number().int().min(1).max(12),
+  }),
 ]);
 
 const uuid = z.string().uuid();
@@ -34,6 +39,8 @@ export const saveClassInput = z.object({
   branchId: uuid,
   teacherId: uuid.nullable(),
   name: z.string().trim().min(2, "Enter the class name.").max(120),
+  subject: z.string().trim().max(80).default(""),
+  grade: z.string().trim().max(40).default(""),
   kind: z.enum(["Tutoring", "Language course"]),
   capacity: z.number().int().min(1).max(1000),
   rule: billingRuleInput,
@@ -54,7 +61,10 @@ export const saveTeacherInput = z.object({
   ]),
   model: z.discriminatedUnion("type", [
     z.object({ type: z.literal("percentage"), percent: z.number().min(0).max(100) }),
-    z.object({ type: z.enum(["monthly", "per_session", "per_student"]), amount: money }),
+    z.object({
+      type: z.enum(["monthly", "per_session", "per_student", "room_rent"]),
+      amount: money,
+    }),
   ]),
   active: z.boolean().default(true),
 });
