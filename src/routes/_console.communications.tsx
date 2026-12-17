@@ -20,7 +20,7 @@ import { pageHead } from "@/lib/head";
 export const Route = createFileRoute("/_console/communications")({
   head: pageHead(
     "Communications",
-    "WhatsApp click-to-chat with guardians and students in Markazly.",
+    "WhatsApp click-to-chat with guardians and students in Markezly.",
   ),
   component: Page,
 });
@@ -107,7 +107,7 @@ function Page() {
           )}
           <p className="border-t px-5 py-2.5 text-meta text-muted-foreground">
             {t(
-              "Opens WhatsApp with the guardian's number. Nothing is sent from Markazly and nothing is logged.",
+              "Opens WhatsApp with the guardian's number. Nothing is sent from Markezly and nothing is logged.",
             )}
           </p>
         </Panel>

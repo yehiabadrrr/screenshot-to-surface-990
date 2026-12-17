@@ -96,8 +96,6 @@ export const arSetup: Record<string, string> = {
   "Still offered": "لسه متاح",
   "Not offered": "مش متاح",
   "A price change applies to new charges only.": "تغيير السعر بيتطبق على اللي جاي بس.",
-  "Physics booklet": "ملزمة فيزيا",
-  "Monthly exam": "امتحان الشهر",
   "Charge an extra": "سجّل إضافة",
   "Added to the student's balance today. Record the payment separately.":
     "بتتسجل على حساب الطالب النهارده. سجّل الدفع لوحده.",
@@ -122,7 +120,7 @@ export const arSetup: Record<string, string> = {
 
   // Settings
   "Your center": "السنتر بتاعك",
-  "Shown across Markazly and on what you send to parents.":
+  "Shown across Markezly and on what you send to parents.":
     "بيظهر في مركزلي وفي اللي بتبعته لأولياء الأمور.",
   "Signed in as": "داخل باسم",
   "Add logo": "ضيف لوجو",
@@ -188,7 +186,7 @@ export const arSetup: Record<string, string> = {
   "Could not change the role.": "ماقدرناش نغيّر الدور.",
   "Could not update this person.": "ماقدرناش نعدّل الشخص ده.",
   "Manage members from your own account": "ظبّط الموظفين من حسابك انت",
-  "This is a shared front-desk device. Open Markazly on your own phone or computer to invite or change staff.":
+  "This is a shared front-desk device. Open Markezly on your own phone or computer to invite or change staff.":
     "ده جهاز استقبال مشترك. افتح مركزلي من موبايلك أو جهازك عشان تدعي أو تغيّر الموظفين.",
   "Members of the demo center": "موظفين السنتر التجريبي",
   "In your own center you invite staff by WhatsApp, change their roles and deactivate them here.":

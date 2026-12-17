@@ -34,24 +34,24 @@ export const extraFromRow = (r: ExtraRow, classCode: (id: string) => string | un
   active: r.active,
 });
 
-/** Demo Center and /demo only. */
+/** Demo Center and /demo only. Names stay as entered (Arabic), like the sample data elsewhere. */
 export const sampleExtras: ExtraItem[] = [
   {
     id: "X-1",
     kind: "registration_fee",
-    name: "Registration fee",
+    name: "رسوم التسجيل",
     price: pounds(100),
     active: true,
   },
   {
     id: "X-2",
     kind: "booklet",
-    name: "Physics booklet",
+    name: "ملزمة الفيزيا",
     price: pounds(75),
     classId: "C-201",
     active: true,
   },
-  { id: "X-3", kind: "exam_fee", name: "Monthly exam", price: pounds(50), active: true },
+  { id: "X-3", kind: "exam_fee", name: "امتحان الشهر", price: pounds(50), active: true },
 ];
 
 /** The center's registration fee, if it offers one (Add student ticks it by default). */

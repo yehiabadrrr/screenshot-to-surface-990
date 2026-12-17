@@ -30,13 +30,13 @@ export const Route = createFileRoute("/login")({
     typeof search["redirect"] === "string" ? { redirect: search["redirect"] } : {},
   head: () => ({
     meta: [
-      { title: "Sign in — Markazly" },
+      { title: "Sign in — Markezly" },
       {
         name: "description",
         content:
-          "Sign in to Markazly to manage students, attendance, payments and teacher payouts.",
+          "Sign in to Markezly to manage students, attendance, payments and teacher payouts.",
       },
-      { property: "og:title", content: "Sign in — Markazly" },
+      { property: "og:title", content: "Sign in — Markezly" },
       {
         property: "og:description",
         content: "Education center management and financial operations for Egypt.",
@@ -231,7 +231,7 @@ function SignIn() {
 
   return (
     <AuthLayout
-      title={t("Sign in to Markazly")}
+      title={t("Sign in to Markezly")}
       subtitle={t(
         authChannel === "sms"
           ? "Enter your mobile number and we'll text you a code. No password."

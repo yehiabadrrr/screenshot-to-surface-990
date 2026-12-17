@@ -43,7 +43,7 @@ import type { BillingPreset, PayPreset } from "@/lib/supabase/types";
 export const Route = createFileRoute("/_console/settings")({
   head: pageHead(
     "Settings",
-    "Center profile, branches, setup defaults, language and appearance in Markazly.",
+    "Center profile, branches, setup defaults, language and appearance in Markezly.",
   ),
   component: Page,
 });
@@ -72,7 +72,7 @@ function Page() {
         <Section
           icon={Building2}
           title={t("Center profile")}
-          hint={t("Shown across Markazly and on what you send to parents.")}
+          hint={t("Shown across Markezly and on what you send to parents.")}
           locked={!editable}
         >
           {editable ? <ProfileForm /> : <ProfileView />}

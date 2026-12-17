@@ -1,4 +1,4 @@
-/** Markazly mark: a flat navy tile with an M whose vertex points at the center (markaz) dot. */
+/** Markezly mark: a flat navy tile with an M whose vertex points at the center (markaz) dot. */
 export function Logo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden>

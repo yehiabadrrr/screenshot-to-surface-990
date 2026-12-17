@@ -31,7 +31,7 @@ export function AuthLayout({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <Logo className="size-8" />
-            <span className="text-base font-medium">Markazly</span>
+            <span className="text-base font-medium">Markezly</span>
           </div>
           <Button
             variant="ghost"
@@ -86,7 +86,7 @@ export function AuthLayout({
   );
 }
 
-/** Illustration only (aria-hidden): what a recorded payment looks like in Markazly. Not account data. */
+/** Illustration only (aria-hidden): what a recorded payment looks like in Markezly. Not account data. */
 function ReceiptPreview() {
   const { t, lang } = useI18n();
   return (

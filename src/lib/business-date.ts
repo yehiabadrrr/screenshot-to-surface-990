@@ -1,5 +1,5 @@
 /**
- * Business dates. Every financial date in Markazly is a calendar date in Africa/Cairo (YYYY-MM-DD), never
+ * Business dates. Every financial date in Markezly is a calendar date in Africa/Cairo (YYYY-MM-DD), never
  * the UTC date: a payment taken at 1 a.m. in Cairo belongs to that Cairo day.
  */
 export const BUSINESS_TIME_ZONE = "Africa/Cairo";

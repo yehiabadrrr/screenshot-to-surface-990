@@ -1,5 +1,5 @@
 /**
- * Markazly money engine: every money and attendance calculation, as pure functions over ledger entries.
+ * Markezly money engine: every money and attendance calculation, as pure functions over ledger entries.
  *
  * Real centers: the database is the source of truth (the views in migration 20261128130000 and the posting
  * functions in 20261128120000); these functions only preview a change before it is saved, and are tested against

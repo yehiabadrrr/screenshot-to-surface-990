@@ -20,7 +20,7 @@ export const Route = createFileRoute("/")({
     meta: [
       { title: LANDING_COPY.en.title },
       { name: "description", content: LANDING_COPY.en.description },
-      { property: "og:title", content: "Markazly · Mark attendance. The billing does itself." },
+      { property: "og:title", content: "Markezly · Mark attendance. The billing does itself." },
       {
         property: "og:description",
         content: "Back office for tutoring centers and language schools in Egypt.",
@@ -217,7 +217,7 @@ function Landing() {
       <div className="lp-grain" aria-hidden="true" />
 
       <header className="lp-bar">
-        <Link to="/" className="lp-mark" aria-label="Markazly">
+        <Link to="/" className="lp-mark" aria-label="Markezly">
           <Mark />
           <span>{c.brand}</span>
         </Link>
@@ -574,7 +574,7 @@ function Landing() {
                 {c.brand} · {c.footer}
               </span>
               <span>
-                <Link to="/login">{c.signIn}</Link> · <span dir="ltr">© 2026 Markazly</span>
+                <Link to="/login">{c.signIn}</Link> · <span dir="ltr">© 2026 Markezly</span>
               </span>
             </footer>
           </div>

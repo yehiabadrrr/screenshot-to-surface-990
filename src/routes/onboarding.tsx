@@ -18,7 +18,7 @@ export const Route = createFileRoute("/onboarding")({
   beforeLoad: async () => {
     if (!isSupabaseConfigured || !(await currentSession())) throw redirect({ to: "/login" });
   },
-  head: pageHead("Set up your center", "Create your Markazly center."),
+  head: pageHead("Set up your center", "Create your Markezly center."),
   component: Onboarding,
 });
 

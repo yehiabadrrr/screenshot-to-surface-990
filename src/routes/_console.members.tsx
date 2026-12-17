@@ -10,7 +10,7 @@ import { useI18n } from "@/lib/i18n";
 import { pageHead } from "@/lib/head";
 
 export const Route = createFileRoute("/_console/members")({
-  head: pageHead("Members", "Staff, roles, invitations and front-desk devices in Markazly."),
+  head: pageHead("Members", "Staff, roles, invitations and front-desk devices in Markezly."),
   component: Page,
 });
 
@@ -54,7 +54,7 @@ function Page() {
             <p className="mt-1 text-muted-foreground">
               {t(
                 device
-                  ? "This is a shared front-desk device. Open Markazly on your own phone or computer to invite or change staff."
+                  ? "This is a shared front-desk device. Open Markezly on your own phone or computer to invite or change staff."
                   : "In your own center you invite staff by WhatsApp, change their roles and deactivate them here.",
               )}
             </p>

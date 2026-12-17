@@ -230,7 +230,7 @@ function SidebarBody({ collapsed, onNav }: { collapsed: boolean; onNav?: () => v
         {!collapsed && (
           <div className="min-w-0">
             <div className="text-base font-medium leading-tight text-sidebar-accent-foreground">
-              Markazly
+              Markezly
             </div>
             <div className="text-meta text-sidebar-muted">{t("Center management")}</div>
           </div>
@@ -557,7 +557,7 @@ function PublicDemoBanner() {
         <span className="hidden text-muted-foreground sm:inline">
           ·{" "}
           {t(
-            "You're exploring Markazly with sample data. Nothing is saved, and it resets when you refresh.",
+            "You're exploring Markezly with sample data. Nothing is saved, and it resets when you refresh.",
           )}
         </span>
       </span>
