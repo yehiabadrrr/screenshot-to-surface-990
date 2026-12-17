@@ -3,7 +3,7 @@
 -- close by note, owner contact, quick enroll, duplicate review. Run with `supabase test db`; also on PGlite.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(47);
+select plan(49);
 
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data, phone, phone_confirmed_at) values
   ('a8000000-0000-4000-8000-000000000001', 'owner8@test.local', now(), '{"full_name":"Owner Eight"}', '201000000801', now()),
@@ -108,6 +108,12 @@ select public.door_check_in('d8000000-0000-4000-8000-000000000007', 'c8a00000-00
   'e8e00000-0000-4000-8000-000000000003', 12000, 'cash');
 select is((select is_makeup from public.attendance where student_id = '58a00000-0000-4000-8000-000000000003'), true,
   'a make-up is recorded against the student''s own class');
+select is((select class_id::text from public.ledger_entries where id = 'd8000000-0000-4000-8000-000000000007'),
+  'f8a00000-0000-4000-8000-000000000003', 'a make-up payment is credited to the student''s own class');
+select throws_ok($$ select public.door_check_in(gen_random_uuid(), 'c8a00000-0000-4000-8000-000000000000',
+  'f8a00000-0000-4000-8000-000000000001', public.cairo_today(), '58a00000-0000-4000-8000-000000000003',
+  'e8e00000-0000-4000-8000-000000000001', 10000, 'cash', null, true) $$,
+  '42501', null, 'a make-up cannot be paid against another student''s enrollment');
 select throws_ok($$ select public.door_check_in(gen_random_uuid(), 'c8a00000-0000-4000-8000-000000000000',
   'f8a00000-0000-4000-8000-000000000002', public.cairo_today(), '58a00000-0000-4000-8000-000000000001') $$,
   '23514', null, 'a student not in the group needs a make-up against their own enrollment');

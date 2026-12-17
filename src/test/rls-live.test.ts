@@ -1121,6 +1121,26 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
       expect(both.map((p) => p.id).sort()).toEqual([k1, k2].sort());
     }, 60_000);
 
+    it("the first two check-ins of a shift at once (one person, two devices) both go into one new shift", async () => {
+      await closeDeskShift();
+      const [s1, s2] = await Promise.all([freshStudent(31), freshStudent(32)]);
+      const [r1, r2] = await Promise.all([
+        checkIn(A.people.front_desk, s1, crypto.randomUUID()),
+        checkIn(A.people.front_desk, s2, crypto.randomUUID()),
+      ]);
+      expect(r1.payment).not.toBeNull();
+      expect(r2.payment).not.toBeNull();
+      const shifts = must(
+        await untyped(A.people.owner)
+          .from("ledger_entries")
+          .select("shift_id")
+          .in("id", [r1.payment!.id, r2.payment!.id]),
+        "door shifts",
+      ) as { shift_id: string | null }[];
+      expect(shifts.every((x) => x.shift_id)).toBe(true);
+      expect(new Set(shifts.map((x) => x.shift_id)).size).toBe(1);
+    }, 60_000);
+
     it("receipt numbers never repeat, even when several devices collect at the same moment", async () => {
       const students = await Promise.all([3, 4, 5].map((n) => freshStudent(n)));
       const people = [A.people.front_desk, A.people.owner, A.people.accountant];

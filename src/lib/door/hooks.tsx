@@ -24,9 +24,11 @@ import { buildIndex } from "./search";
 import { applyCheckIn, applyUndo, buildDoorModel, type DoorModel, type DoorPayment } from "./model";
 import { isStale, loadSnapshot, saveSnapshot } from "./cache";
 import {
+  discardItem,
   enqueue,
   flushOutbox,
   loadOutbox,
+  retryItem,
   saveOutbox,
   undoInOutbox,
   type OutboxItem,
@@ -41,6 +43,8 @@ export type CheckInArgs = {
   reference: string | null;
   additional: boolean;
   makeupEnrollmentId: string | null;
+  /** The make-up's own class (the payment is credited to it). */
+  makeupClassId: string | null;
 };
 /** What a check-in did, for the card, the receipt and the 10-second Undo. */
 export type CheckInOutcome = {
@@ -143,27 +147,54 @@ export function useRemoteDoor() {
     [],
   );
   const flushing = useRef(false);
+  // The item being sent at this moment: an Undo of it is queued after it instead of dropping it.
+  const sendingKey = useRef<string | null>(null);
+  const flushAgain = useRef(false);
+  const flushRef = useRef<() => Promise<void>>(async () => undefined);
   const flush = useCallback(async () => {
-    if (flushing.current || !outboxRef.current.length || !isOnline()) return;
+    if (flushing.current || !outboxRef.current.some((x) => !x.failed) || !isOnline()) return;
     flushing.current = true;
     try {
-      const { left, sent } = await flushOutbox(outboxRef.current, send);
-      // Items added while sending stay queued after the ones that failed.
+      const { left, sent } = await flushOutbox(
+        outboxRef.current,
+        async (item) => {
+          // Undone (dropped from the queue) after this flush started: never sent.
+          if (!outboxRef.current.some((x) => x.key === item.key)) return null;
+          sendingKey.current = item.key;
+          try {
+            return await send(item);
+          } finally {
+            sendingKey.current = null;
+          }
+        },
+        (e) => !isTransient(e),
+      );
+      // The queue as it is now: items removed meanwhile stay removed, items added meanwhile stay after the rest.
       const sentKeys = new Set(sent.map((s) => s.item.key));
+      const now = outboxRef.current;
       commitOutbox([
-        ...left,
-        ...outboxRef.current.filter(
-          (x) => !sentKeys.has(x.key) && !left.some((l) => l.key === x.key),
-        ),
+        ...left.filter((l) => now.some((x) => x.key === l.key)),
+        ...now.filter((x) => !sentKeys.has(x.key) && !left.some((l) => l.key === x.key)),
       ]);
       for (const { item, result } of sent)
-        if (item.kind === "checkin" && result && "payment" in result && result.payment)
+        if (
+          item.kind === "checkin" &&
+          result &&
+          "payment" in result &&
+          result.payment &&
+          !outboxRef.current.some((x) => x.kind === "undo" && x.checkIn === item.key)
+        )
           patch((m) => applyCheckIn(m, item.classId, item.studentId, result.payment));
       if (sent.length) void qc.invalidateQueries({ queryKey: ["door", center.id] });
     } finally {
       flushing.current = false;
+      if (flushAgain.current) {
+        flushAgain.current = false;
+        setTimeout(() => void flushRef.current(), 0);
+      }
     }
   }, [send, commitOutbox, patch, qc, center.id]);
+  flushRef.current = flush;
 
   useEffect(() => {
     const up = () => {
@@ -254,8 +285,15 @@ export function useRemoteDoor() {
         studentId: o.studentId,
         at: new Date().toISOString(),
       };
-      const r = undoInOutbox(outboxRef.current, item);
+      const inFlight = sendingKey.current === o.key;
+      const r = undoInOutbox(outboxRef.current, item, sendingKey.current);
       if (!r.sent) return commitOutbox(r.items); // never left this browser: nothing to reverse
+      if (inFlight) {
+        // Being sent right now: the reversal goes right after it, from the queue.
+        commitOutbox(r.items);
+        flushAgain.current = true;
+        return;
+      }
       if (isOnline())
         try {
           await withTimeout(doorUndo({ data: { key: item.key, checkIn: o.key } }));
@@ -269,11 +307,10 @@ export function useRemoteDoor() {
   );
 
   const quickEnroll = useCallback(
-    async (input: Omit<QuickEnrollInput, "centerId" | "studentId" | "enrollmentId">) => {
+    // The form makes its keys once, so tapping Save again after a slow or lost answer replays the first save.
+    async (input: Omit<QuickEnrollInput, "centerId">) => {
       if (!isOnline()) throw new Error("No connection. Add the student later.");
-      const res = await quickEnrollFn({
-        data: { ...input, centerId: center.id, studentId: newKey(), enrollmentId: newKey() },
-      });
+      const res = await quickEnrollFn({ data: { ...input, centerId: center.id } });
       await qc.invalidateQueries({ queryKey: ["door", center.id] });
       return res;
     },
@@ -292,6 +329,18 @@ export function useRemoteDoor() {
     checkIn,
     undo,
     quickEnroll,
+    /** Sends a refused queue item again. */
+    retry: (key: string) => {
+      commitOutbox(retryItem(outboxRef.current, key));
+      void flush();
+    },
+    /** Removes a refused queue item: it never reached the database. */
+    discard: (key: string) => {
+      const item = outboxRef.current.find((x) => x.key === key);
+      commitOutbox(discardItem(outboxRef.current, key));
+      if (item?.kind === "checkin")
+        patch((m) => applyUndo(m, item.classId, item.studentId, item.key, false));
+    },
     refresh: () => void query.refetch(),
   };
 }
@@ -413,7 +462,7 @@ export function useLocalDoor() {
       if (a.amount > 0) {
         const e = L.recordPayment({
           studentId: a.studentId,
-          classId: a.makeupEnrollmentId ? undefined : a.classId,
+          classId: a.makeupEnrollmentId ? (a.makeupClassId ?? undefined) : a.classId,
           branch: L.classById(a.classId)?.branch ?? "",
           date: today,
           amount: a.amount,
@@ -488,6 +537,8 @@ export function useLocalDoor() {
     }> => {
       throw new Error("The demo center doesn't save new students. Try it in your own center.");
     },
+    retry: (_key: string) => undefined,
+    discard: (_key: string) => undefined,
     refresh: () => undefined,
   };
 }

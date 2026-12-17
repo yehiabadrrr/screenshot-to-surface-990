@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  discardItem,
   enqueue,
   flushOutbox,
+  retryItem,
   loadOutbox,
   saveOutbox,
   undoInOutbox,
@@ -33,6 +35,45 @@ const checkin = (key: string): OutboxItem => ({
 beforeEach(() => localStorage.clear());
 
 describe("door outbox", () => {
+  const undo = (key: string, checkIn: string): OutboxItem => ({
+    kind: "undo",
+    key,
+    checkIn,
+    classId: "c",
+    studentId: "s",
+    at: "",
+  });
+  it("an Undo of a check-in being sent right now is queued after it, never dropped", () => {
+    const u = undo("u1", "k1") as Extract<OutboxItem, { kind: "undo" }>;
+    const r = undoInOutbox([checkin("k1")], u, "k1");
+    expect(r.sent).toBe(true);
+    expect(r.items.map((x) => x.key)).toEqual(["k1", "u1"]);
+  });
+  it("an item the database refuses is set aside and the rest still sync", async () => {
+    const sent: string[] = [];
+    const send = async (i: OutboxItem) => {
+      if (i.key === "k1") throw new Error("Enrollment not found");
+      sent.push(i.key);
+      return i.key;
+    };
+    const r = await flushOutbox([checkin("k1"), checkin("k2")], send, () => true);
+    expect(sent).toEqual(["k2"]);
+    expect(r.left).toEqual([{ ...checkin("k1"), error: "Enrollment not found", failed: true }]);
+    // Set aside: skipped by later flushes until retried.
+    const again = await flushOutbox(r.left, send, () => true);
+    expect(again.sent).toEqual([]);
+    expect(retryItem(r.left, "k1")[0]!.failed).toBe(false);
+    expect(discardItem([...r.left, undo("u1", "k1")], "k1")).toEqual([]);
+  });
+  it("a connection failure still stops the flush, in order", async () => {
+    const send = async (i: OutboxItem) => {
+      if (i.key === "k1") throw new TypeError("Failed to fetch");
+      return i.key;
+    };
+    const r = await flushOutbox([checkin("k1"), checkin("k2")], send, () => false);
+    expect(r.sent).toEqual([]);
+    expect(r.left.map((x) => x.key)).toEqual(["k1", "k2"]);
+  });
   it("adds each key once", () => {
     const a = enqueue([], checkin("k1"));
     expect(enqueue(a, checkin("k1"))).toHaveLength(1);

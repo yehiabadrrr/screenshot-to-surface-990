@@ -54,6 +54,14 @@ export function QuickEnroll({
   );
   const [classId, setClassId] = useState(defaultClassId ?? classes[0]?.id ?? "");
   const [saving, setSaving] = useState(false);
+  // One set of keys per form: Save tapped again after a slow or lost answer replays the first save instead of
+  // creating a second student and charging the registration fee twice.
+  const [keys] = useState(() => ({
+    studentId: crypto.randomUUID(),
+    enrollmentId: crypto.randomUUID(),
+    packageKey: crypto.randomUUID(),
+    registrationKey: crypto.randomUUID(),
+  }));
   const [errors, setErrors] = useState<
     Partial<Record<"name" | "phone" | "parent" | "class", string>>
   >({});
@@ -92,8 +100,10 @@ export function QuickEnroll({
         grade,
         classId: cls.id,
         branchId: cls.branchId,
-        packageKey: cls.rule.kind === "package" ? crypto.randomUUID() : null,
-        registrationKey: crypto.randomUUID(),
+        studentId: keys.studentId,
+        enrollmentId: keys.enrollmentId,
+        packageKey: cls.rule.kind === "package" ? keys.packageKey : null,
+        registrationKey: keys.registrationKey,
       });
       const card = await studentCardPng({
         center: center.name,

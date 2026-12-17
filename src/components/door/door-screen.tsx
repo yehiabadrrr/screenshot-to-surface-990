@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { EmptyState, LedgerCode } from "@/components/app/ui";
 import { useCenter } from "@/lib/center-context";
 import { useDemoMode } from "@/lib/demo-mode";
+import { useDevice } from "@/components/app/device-gate";
 import { useLedger } from "@/lib/ledger-store";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/format";
@@ -48,7 +49,13 @@ import { Scanner } from "./scanner";
 export function DoorScreen() {
   const demo = useDemoMode();
   const { center } = useCenter();
-  return demo || center.is_demo ? <LocalDoor /> : <RemoteDoor />;
+  const device = useDevice();
+  // The offline queue belongs to one center and person: a switch starts the screen again with theirs.
+  return demo || center.is_demo ? (
+    <LocalDoor />
+  ) : (
+    <RemoteDoor key={`${center.id}:${device?.person.user_id ?? ""}`} />
+  );
 }
 function RemoteDoor() {
   return <DoorView door={useRemoteDoor()} />;
@@ -164,6 +171,7 @@ function DoorView({ door }: { door: DoorState }) {
         classId: session.id,
         studentId: card.studentId,
         makeupEnrollmentId: card.makeupEnrollmentId,
+        makeupClassId: card.makeupClassId,
         ...a,
       });
       setLast({
@@ -399,11 +407,42 @@ function IconButton({
 }
 
 function SyncBadges({ door }: { door: DoorState }) {
-  const { t } = useI18n();
-  const pending = door.outbox.length;
-  if (door.online && !pending && !door.stale) return null;
+  const { t, lang } = useI18n();
+  const pending = door.outbox.filter((x) => !x.failed).length;
+  const refused = door.outbox.filter((x) => x.failed);
+  if (door.online && !pending && !refused.length && !door.stale) return null;
   return (
     <div className="flex flex-wrap gap-2 text-meta" role="status">
+      {refused.map((x) => {
+        const st = door.model?.studentById.get(x.studentId);
+        const amount = x.kind === "checkin" ? x.input.amountPiastres : 0;
+        return (
+          <div
+            key={x.key}
+            className="flex w-full flex-wrap items-center gap-2 rounded-lg bg-negative-soft px-2.5 py-2"
+          >
+            <TriangleAlert className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 font-medium">
+              {t(x.kind === "checkin" ? "Not saved: {name}" : "Undo not saved: {name}", {
+                name: st?.name ?? "—",
+              })}
+              {amount > 0 && (
+                <>
+                  {" "}
+                  · <span className="num">{formatMoney(amount, lang)}</span>
+                </>
+              )}
+              {x.error && <span className="block font-normal">{t(x.error)}</span>}
+            </span>
+            <Button size="sm" variant="outline" className="h-9" onClick={() => door.retry(x.key)}>
+              {t("Try again")}
+            </Button>
+            <Button size="sm" variant="ghost" className="h-9" onClick={() => door.discard(x.key)}>
+              {t("Remove")}
+            </Button>
+          </div>
+        );
+      })}
       {!door.online && (
         <span className="inline-flex items-center gap-1.5 rounded-md bg-warning-soft px-2 py-1 font-medium">
           <CloudOff className="size-3.5" />
