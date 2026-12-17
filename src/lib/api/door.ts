@@ -177,28 +177,43 @@ export const getOwnerContact = createServerFn({ method: "POST" })
     return row ?? null;
   });
 
-/** Payments flagged as possible duplicates that nobody has reviewed yet (owner, accountant). */
+/**
+ * Payments flagged as possible duplicates that nobody has reviewed yet (owner, accountant), newest first. Reviewed
+ * ones are skipped page by page, so an old unreviewed payment is never hidden behind newer reviewed ones.
+ */
 export const listPossibleDuplicates = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => z.object({ centerId: uuid }).parse(d))
   .handler(async ({ data, context }) => {
     const db = untyped(context.supabase);
-    const [{ data: lines, error }, { data: reviews, error: e2 }] = await Promise.all([
-      db
+    const PAGE = 200;
+    const out: DuplicateLine[] = [];
+    for (let page = 0; page < 25 && out.length < 50; page++) {
+      const { data: lines, error } = await db
         .from("ledger_lines")
         .select("*")
         .eq("center_id", data.centerId)
         .not("possible_duplicate_of", "is", null)
+        .eq("is_reversed", false)
         .order("created_at", { ascending: false })
-        .limit(100),
-      db
-        .from("duplicate_reviews" as "students")
+        .range(page * PAGE, page * PAGE + PAGE - 1);
+      if (error) return fail("Could not load possible duplicates.", error);
+      const rows = lines as DuplicateLine[];
+      if (!rows.length) break;
+      const { data: reviews, error: e2 } = await db
+        .from("duplicate_reviews")
         .select("entry_id")
-        .eq("center_id", data.centerId),
-    ]);
-    if (error || e2) return fail("Could not load possible duplicates.", error ?? e2);
-    const done = new Set((reviews as { entry_id: string }[]).map((r) => r.entry_id));
-    return json((lines as DuplicateLine[]).filter((l) => !done.has(l.id) && !l.is_reversed));
+        .eq("center_id", data.centerId)
+        .in(
+          "entry_id",
+          rows.map((r) => r.id),
+        );
+      if (e2) return fail("Could not load possible duplicates.", e2);
+      const done = new Set((reviews as { entry_id: string }[]).map((r) => r.entry_id));
+      out.push(...rows.filter((r) => !done.has(r.id)));
+      if (rows.length < PAGE) break;
+    }
+    return json(out.slice(0, 50));
   });
 
 export type DuplicateLine = {

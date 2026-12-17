@@ -138,7 +138,9 @@ export function ShiftClose({ door, onClose }: { door: DoorState; onClose: () => 
         </DialogHeader>
         {closed ? (
           <div className="flex flex-col gap-3">
-            <pre className="whitespace-pre-wrap rounded-lg bg-muted p-3 text-ui">{closed}</pre>
+            <p dir="auto" className="whitespace-pre-wrap rounded-lg bg-muted p-3 text-ui">
+              {closed}
+            </p>
             <Button asChild size="lg" className="h-12 text-base">
               <a href={waLink(owner.data?.phone ?? null, closed)} target="_blank" rel="noreferrer">
                 <MessageCircle /> {t("Send to the owner on WhatsApp")}

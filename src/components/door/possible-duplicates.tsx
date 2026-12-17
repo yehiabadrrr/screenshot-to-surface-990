@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
@@ -22,6 +23,7 @@ export function PossibleDuplicates() {
   const demo = useDemoMode() || center.is_demo;
   const allowed = !demo && (role === "owner" || role === "accountant");
   const qc = useQueryClient();
+  const [all, setAll] = useState(false);
   const list = useQuery({
     queryKey: ["possible-duplicates", center.id],
     queryFn: () => listPossibleDuplicates({ data: { centerId: center.id } }),
@@ -50,7 +52,7 @@ export function PossibleDuplicates() {
         )}
       </p>
       <ul className="mt-3 flex flex-col gap-2">
-        {list.data.map((d) => (
+        {(all ? list.data : list.data.slice(0, 3)).map((d) => (
           <li
             key={d.id}
             className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-card px-3 py-2"
@@ -77,6 +79,11 @@ export function PossibleDuplicates() {
           </li>
         ))}
       </ul>
+      {!all && list.data.length > 3 && (
+        <Button variant="ghost" size="sm" className="mt-2 h-9" onClick={() => setAll(true)}>
+          {t("Show all ({n})", { n: list.data.length })}
+        </Button>
+      )}
     </section>
   );
 }

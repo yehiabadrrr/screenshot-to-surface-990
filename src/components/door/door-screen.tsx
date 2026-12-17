@@ -319,6 +319,10 @@ function DoorView({ door }: { door: DoorState }) {
         />
       </div>
 
+      {last && (
+        <LastAction last={last} model={model} onUndo={() => void undo()} centerName={center.name} />
+      )}
+
       {query.trim() && !card && (
         <Results
           results={results}
@@ -349,8 +353,6 @@ function DoorView({ door }: { door: DoorState }) {
           hint={t("Sessions come from each class's weekly schedule.")}
         />
       )}
-
-      {last && <LastAction last={last} onUndo={() => void undo()} centerName={center.name} />}
 
       {panel === "scan" && <Scanner onClose={() => setPanel(null)} onCode={onScanned} />}
       {panel === "enroll" && (
@@ -572,7 +574,7 @@ function StudentCard({
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-xl font-semibold leading-tight">{st.name}</h2>
           <p className="mt-0.5 text-meta text-muted-foreground">
-            <LedgerCode code={st.code} /> · {st.grade} · <bdi dir="ltr">{st.phone}</bdi>
+            <LedgerCode code={st.code} /> · {t(st.grade)} · <bdi dir="ltr">{st.phone}</bdi>
           </p>
         </div>
         <Button
@@ -723,10 +725,12 @@ function StudentCard({
 
 function LastAction({
   last,
+  model,
   onUndo,
   centerName,
 }: {
   last: Last;
+  model: DoorModel;
   onUndo: () => void;
   centerName: string;
 }) {
@@ -737,7 +741,12 @@ function LastAction({
     return () => clearInterval(id);
   }, [last.at]);
   const o = last.outcome;
-  const p = o.payment;
+  // A payment queued offline gets its receipt number when it syncs: read it back from the refreshed model.
+  const p = o.payment
+    ? (model.paid
+        .get(`${o.classId}|${o.studentId}`)
+        ?.find((x) => x.id === o.payment!.id && x.receipt_no) ?? o.payment)
+    : null;
   const money = (n: number) => formatMoney(n, lang);
   const receipt =
     p && p.receipt_no
@@ -758,10 +767,7 @@ function LastAction({
         ].join("\n")
       : null;
   return (
-    <div
-      role="status"
-      className="sticky bottom-24 z-10 flex flex-col gap-2 rounded-xl border bg-card p-3 shadow-lg md:bottom-4"
-    >
+    <div role="status" className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">
       <p className="text-ui">
         <Check className="me-1 inline size-4 text-positive" />
         <span className="font-semibold">{last.name}</span> · {t("checked in")}

@@ -120,6 +120,7 @@ export const arDoor: Record<string, string> = {
   "Collected offline while another device collected from the same student. Refund one with a correction, or mark it reviewed.":
     "اتحصّلت من غير نت وجهاز تاني حصّل من نفس الطالب. رجّع واحدة بتصحيح، أو علّم إنها اتراجعت.",
   "Mark reviewed": "اتراجعت",
+  "Show all ({n})": "اعرض الكل ({n})",
   "Open student": "افتح الطالب",
   "Could not load possible duplicates.": "مقدرناش نحمّل الدفعات المتكررة.",
   "Could not save the review.": "مقدرناش نحفظ المراجعة.",
