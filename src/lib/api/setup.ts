@@ -112,20 +112,31 @@ export const setMemberRole = createServerFn({ method: "POST" })
     return true;
   });
 
-const memberAction = (fn: "deactivate_member" | "reactivate_member") =>
-  createServerFn({ method: "POST" })
-    .middleware([requireSupabaseAuth])
-    .validator((d: unknown) => z.object({ ...center, userId: uuid }).parse(d))
-    .handler(async ({ data, context }) => {
-      const { error } = await context.supabase.rpc(fn, {
-        p_center: data.centerId,
-        p_user: data.userId,
-      });
-      if (error) fail("Could not update this person.", error);
-      return true;
+// Top-level exports only: a server function built inside a helper runs in the browser (see src/lib/api/money.ts).
+const memberInput = z.object({ ...center, userId: uuid });
+export const deactivateMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => memberInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("deactivate_member", {
+      p_center: data.centerId,
+      p_user: data.userId,
     });
-export const deactivateMember = memberAction("deactivate_member");
-export const reactivateMember = memberAction("reactivate_member");
+    if (error) fail("Could not update this person.", error);
+    return true;
+  });
+
+export const reactivateMember = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => memberInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("reactivate_member", {
+      p_center: data.centerId,
+      p_user: data.userId,
+    });
+    if (error) fail("Could not update this person.", error);
+    return true;
+  });
 
 export const listExtras = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
