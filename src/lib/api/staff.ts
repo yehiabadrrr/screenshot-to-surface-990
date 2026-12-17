@@ -94,30 +94,39 @@ export const listStaff = createServerFn({ method: "POST" })
     return rows ?? [];
   });
 
-const invitationAction = (fn: "approve_invitation" | "reject_invitation" | "revoke_invitation") =>
-  createServerFn({ method: "POST" })
-    .middleware([requireSupabaseAuth])
-    .validator((d: unknown) => z.object({ invitationId: uuid }).parse(d))
-    .handler(async ({ data, context }) => {
-      const { error } = await context.supabase.rpc(fn, { p_invitation: data.invitationId });
-      if (error) fail(error, "Could not update the invitation.");
-      return true;
-    });
-export const approveInvitation = invitationAction("approve_invitation");
-export const rejectInvitation = invitationAction("reject_invitation");
-export const revokeInvitation = invitationAction("revoke_invitation");
-
-/** Owner removes a staff member or a device from the center (RLS: owners only; the last owner stays). */
-export const removeMember = createServerFn({ method: "POST" })
+// Each server function is its own top-level export: TanStack Start only turns `export const x = createServerFn()`
+// into a server endpoint. One built inside a helper function runs in the browser, without the signed-in client.
+const invitationInput = z.object({ invitationId: uuid });
+export const approveInvitation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d: unknown) => z.object({ centerId: uuid, userId: uuid }).parse(d))
+  .validator((d: unknown) => invitationInput.parse(d))
   .handler(async ({ data, context }) => {
-    const { error, count } = await context.supabase
-      .from("memberships")
-      .delete({ count: "exact" })
-      .eq("center_id", data.centerId)
-      .eq("user_id", data.userId);
-    if (error || !count) return fail(error, "Could not remove this person.");
+    const { error } = await context.supabase.rpc("approve_invitation", {
+      p_invitation: data.invitationId,
+    });
+    if (error) fail(error, "Could not update the invitation.");
+    return true;
+  });
+
+export const rejectInvitation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => invitationInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("reject_invitation", {
+      p_invitation: data.invitationId,
+    });
+    if (error) fail(error, "Could not update the invitation.");
+    return true;
+  });
+
+export const revokeInvitation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => invitationInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase.rpc("revoke_invitation", {
+      p_invitation: data.invitationId,
+    });
+    if (error) fail(error, "Could not update the invitation.");
     return true;
   });
 

@@ -53,6 +53,7 @@ const PAY: Record<CompensationModel["type"], string> = {
   per_student: "per_present_student",
   per_session: "per_session",
   monthly: "fixed_monthly",
+  room_rent: "room_rent",
 };
 
 function ruleCols(r: BillingRule) {
@@ -64,6 +65,8 @@ function ruleCols(r: BillingRule) {
     package_sessions: r.kind === "package" ? r.sessions : null,
     package_price_piastres: r.kind === "package" ? r.price : null,
     count_no_show: r.kind === "package" ? r.countNoShow : null,
+    term_price_piastres: r.kind === "term" ? r.price : null,
+    term_installments: r.kind === "term" ? r.installments : null,
   };
 }
 

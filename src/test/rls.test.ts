@@ -470,44 +470,48 @@ describe("memberships and invitations", () => {
     await as(U.a);
     expect(await invite(centerA, "front_desk", "01511112222")).toHaveProperty("token");
   });
-  it("a center keeps at least one owner", async () => {
+  it("a center keeps at least one owner; memberships are never deleted or edited directly", async () => {
     await as(U.a);
     await expect(
       db.query("delete from public.memberships where center_id = $1 and user_id = $2", [
         centerA,
         U.a,
       ]),
-    ).rejects.toThrow(/at least one owner/);
+    ).rejects.toThrow(/permission denied/);
     await expect(
       db.query(
         "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
         [centerA, U.a],
       ),
-    ).rejects.toThrow(/at least one owner/);
-    // With a second owner, the first may step down.
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      db.query("select public.deactivate_member($1, $2)", [centerA, U.a]),
+    ).rejects.toThrow(/own access/);
+    // A second owner keeps the owner role and can be deactivated, because another active owner remains.
+    await asSuperuser();
     await db.query(
       "update public.memberships set role = 'owner' where center_id = $1 and user_id = $2",
       [centerA, U.invitee],
     );
-    expect(
-      await affected(
-        "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
-        [centerA, U.a],
-      ),
-    ).toBe(1);
+    await as(U.a);
+    await expect(
+      db.query("select public.set_member_role($1, $2, 'accountant')", [centerA, U.invitee]),
+    ).rejects.toThrow(/keeps the owner role/);
+    await db.query("select public.deactivate_member($1, $2)", [centerA, U.invitee]);
     await as(U.invitee);
-    expect(
-      await affected(
-        "update public.memberships set role = 'owner' where center_id = $1 and user_id = $2",
-        [centerA, U.a],
-      ),
-    ).toBe(1);
-    expect(
-      await affected(
-        "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
-        [centerA, U.invitee],
-      ),
-    ).toBe(1);
+    expect(await rows("select id from public.students where center_id = $1", [centerA])).toEqual(
+      [],
+    );
+    await expect(
+      db.query("select public.deactivate_member($1, $2)", [centerA, U.a]),
+    ).rejects.toThrow(/Only the owner/);
+    await as(U.a);
+    await db.query("select public.reactivate_member($1, $2)", [centerA, U.invitee]);
+    await asSuperuser();
+    await db.query(
+      "update public.memberships set role = 'accountant' where center_id = $1 and user_id = $2",
+      [centerA, U.invitee],
+    );
   });
   it("limits center creation to three per user per day", async () => {
     await as(U.teacher);

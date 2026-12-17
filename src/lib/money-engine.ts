@@ -268,6 +268,42 @@ export function appendPayment(
   return { entries: [...entries, entry], entry };
 }
 
+export type NewExtraCharge = {
+  studentId: string;
+  classId?: string | undefined;
+  branch: string;
+  date: string;
+  /** Unit price in piastres. */
+  price: number;
+  quantity: number;
+  name: string;
+  enteredBy: string;
+};
+
+/** Charges an extra (booklet, exam fee, registration fee): one Charge of price × quantity. Mirrors charge_extra(). */
+export function chargeExtra(
+  entries: LedgerEntry[],
+  x: NewExtraCharge,
+  now = new Date().toISOString(),
+) {
+  if (!Number.isInteger(x.quantity) || x.quantity < 1 || x.quantity > 20)
+    throw new Error("Quantity must be between 1 and 20");
+  if (!(x.price > 0)) throw new Error("Amount must be greater than zero");
+  const created: LedgerEntry = {
+    id: nextId(entries, "INV-"),
+    type: "Charge",
+    studentId: x.studentId,
+    classId: x.classId,
+    branch: x.branch,
+    date: x.date,
+    amount: x.price * x.quantity,
+    note: x.quantity > 1 ? `${x.name} × ${x.quantity}` : x.name,
+    enteredBy: x.enteredBy,
+    enteredAt: now,
+  };
+  return { entries: [...entries, created], created };
+}
+
 /**
  * Correct an entry without editing it: append a Reversal (with reason) and optionally a replacement with the
  * corrected amount, both dated `opts.date` (today). Mirrors correct_entry() in SQL.
@@ -341,7 +377,9 @@ export function correctEntry(
 export type BillingRule =
   | { kind: "monthly"; fee: number }
   | { kind: "per_session"; rate: number; chargeNoShow: boolean }
-  | { kind: "package"; sessions: number; price: number; countNoShow: boolean };
+  | { kind: "package"; sessions: number; price: number; countNoShow: boolean }
+  /** A term fee paid in `installments` monthly parts from the enrollment's start; attendance bills nothing. */
+  | { kind: "term"; price: number; installments: number };
 
 export type AttendanceStatus = "Present" | "Absent" | "Excused";
 export type Mark = AttendanceStatus | undefined;
@@ -349,6 +387,7 @@ export type Mark = AttendanceStatus | undefined;
 export type OutcomeCode =
   | "unmarked"
   | "monthly"
+  | "term"
   | "excused"
   | "absent_free"
   | "charge"
@@ -378,6 +417,7 @@ export function sessionOutcome(
 ): Outcome {
   if (!status) return { kind: "none", code: "unmarked" };
   if (rule.kind === "monthly") return { kind: "none", code: "monthly" };
+  if (rule.kind === "term") return { kind: "none", code: "term" };
   if (status === "Excused") return { kind: "none", code: "excused" };
   if (rule.kind === "per_session") {
     if (status === "Present") return { kind: "charge", code: "charge", amount: rule.rate };
@@ -393,6 +433,50 @@ export function sessionOutcome(
     code: "package_exhausted",
     amount: packageSessionPiastres(rule.price, rule.sessions, overageCount),
   };
+}
+
+/* ---------- term fees in installments (SQL: term_installment_piastres, post_due_installments) ---------- */
+
+/** "YYYY-MM-DD" plus n months, clamped to the last day of the target month (as PostgreSQL's date + interval). */
+export function addMonths(date: string, n: number): string {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  const idx = y * 12 + (m - 1) + n;
+  const ty = Math.floor(idx / 12);
+  const tm = (idx % 12) + 1;
+  const last = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+  return `${ty}-${String(tm).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+}
+
+/**
+ * Installment k (1-based) of a term fee: floor(price / n) piastres, and the last takes the remainder, so the n
+ * installments add up exactly to the price. Mirrors term_installment_piastres() in SQL.
+ */
+export function termInstallmentPiastres(price: number, installments: number, k: number) {
+  const base = Math.floor(price / installments);
+  return k === installments ? price - base * (installments - 1) : base;
+}
+
+export type Installment = { no: number; due: string; amount: number };
+
+/** Every installment of a term rule for an enrollment starting on `startedOn`: k is due k − 1 months later. */
+export function termSchedule(rule: BillingRule, startedOn: string): Installment[] {
+  if (rule.kind !== "term") return [];
+  return Array.from({ length: rule.installments }, (_, i) => ({
+    no: i + 1,
+    due: addMonths(startedOn, i),
+    amount: termInstallmentPiastres(rule.price, rule.installments, i + 1),
+  }));
+}
+
+/** Installments due on or before `today` that are not posted yet (`posted`: their numbers). */
+export function dueInstallments(
+  rule: BillingRule,
+  startedOn: string,
+  today: string,
+  posted: number[],
+): Installment[] {
+  const done = new Set(posted);
+  return termSchedule(rule, startedOn).filter((x) => x.due <= today && !done.has(x.no));
 }
 
 export const sessionIdFor = (classId: string, date: string) => `SES-${classId}-${date}`;
@@ -585,7 +669,9 @@ export type CompensationModel =
   | { type: "monthly"; amount: number }
   | { type: "per_session"; amount: number }
   | { type: "per_student"; amount: number }
-  | { type: "percentage"; percent: number };
+  | { type: "percentage"; percent: number }
+  /** The teacher keeps the collections of their classes; the center keeps `amount` per session taught. */
+  | { type: "room_rent"; amount: number };
 
 export interface PayoutInputs {
   sessions: number;
@@ -604,6 +690,9 @@ export function teacherPayout(model: CompensationModel, i: PayoutInputs): number
       return Math.round(model.amount * i.attendingStudentSessions);
     case "percentage":
       return Math.round((model.percent / 100) * i.collectedTuition);
+    case "room_rent":
+      // Not clamped: a negative payable is rent the teacher owes the center.
+      return Math.round(i.collectedTuition - model.amount * i.sessions);
   }
 }
 

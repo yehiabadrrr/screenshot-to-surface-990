@@ -4,6 +4,7 @@ export type Lang = "en" | "ar";
 
 import { arExtra } from "./i18n-ar";
 import { arUi } from "./i18n-ar-ui";
+import { arSetup } from "./i18n-ar-setup";
 
 const arBase: Record<string, string> = {
   Overview: "نظرة عامة",
@@ -82,18 +83,21 @@ const arBase: Record<string, string> = {
   "Send on WhatsApp": "إرسال عبر واتساب",
 };
 
-const ar: Record<string, string> = { ...arBase, ...arExtra, ...arUi };
+const ar: Record<string, string> = { ...arBase, ...arExtra, ...arUi, ...arSetup };
 
 const Ctx = createContext<{
   lang: Lang;
   setLang: (l: Lang) => void;
   /** Arabic-first screens (sign-in, onboarding, invitations): Arabic unless the person chose English. */
   preferArabic: () => void;
+  /** The center's default language, for people who have not chosen one in this browser. */
+  applyCenterLanguage: (l: Lang) => void;
   t: (k: string, v?: Record<string, string | number>) => string;
 }>({
   lang: "ar",
   setLang: () => {},
   preferArabic: () => {},
+  applyCenterLanguage: () => {},
   t: (k) => k,
 });
 
@@ -129,11 +133,24 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     }
     if (saved !== "en") setLangState("ar");
   };
+  const applyCenterLanguage = (l: Lang) => {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem("centeros-lang");
+    } catch {
+      /* no stored choice */
+    }
+    if (saved !== "ar" && saved !== "en") setLangState(l);
+  };
   const t = (k: string, v?: Record<string, string | number>) => {
     const base = lang === "ar" ? (ar[k] ?? k) : k;
     return v ? base.replace(/\{(\w+)\}/g, (m, n: string) => (n in v ? String(v[n]) : m)) : base;
   };
-  return <Ctx.Provider value={{ lang, setLang, preferArabic, t }}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={{ lang, setLang, preferArabic, applyCenterLanguage, t }}>
+      {children}
+    </Ctx.Provider>
+  );
 }
 
 export const useI18n = () => useContext(Ctx);

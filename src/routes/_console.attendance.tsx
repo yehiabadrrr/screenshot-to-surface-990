@@ -75,6 +75,7 @@ import { useDemoMode } from "@/lib/demo-mode";
 import { useCenter } from "@/lib/center-context";
 import { cn } from "@/lib/utils";
 
+import { FirstDayChecklist } from "@/components/app/first-day-checklist";
 export const Route = createFileRoute("/_console/attendance")({
   validateSearch: (search: Record<string, unknown>): { classId?: string; date?: string } => ({
     ...(typeof search["classId"] === "string" && /^[\w-]{1,64}$/.test(search["classId"])
@@ -256,6 +257,7 @@ function AttendancePage() {
 
   return (
     <div className="mx-auto max-w-[90rem] pb-28 md:pb-6">
+      <FirstDayChecklist home="/attendance" />
       <PageHeader
         title={ownClasses ? t("My classes · attendance") : t("Attendance")}
         subtitle={

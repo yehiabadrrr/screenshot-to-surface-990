@@ -56,7 +56,10 @@ export function useCreateStudent() {
   return useMutation({
     mutationFn: (input: CreateStudentInput) => src.create(input),
     onSuccess: (_row, input) =>
-      qc.invalidateQueries({ queryKey: studentKeys.center(input.centerId) }),
+      Promise.all([
+        qc.invalidateQueries({ queryKey: studentKeys.center(input.centerId) }),
+        qc.invalidateQueries({ queryKey: ["progress", input.centerId] }),
+      ]),
   });
 }
 

@@ -40,7 +40,16 @@ export const exitDemo = () => {
 export const LOCAL_DEMO_CENTER_ID = "d3e00000-0000-4000-8000-0000000000aa";
 
 export const LOCAL_DEMO_CENTER: MyCenter = {
-  center: { id: LOCAL_DEMO_CENTER_ID, name: DEMO_CENTER_NAME, is_demo: true },
+  center: {
+    id: LOCAL_DEMO_CENTER_ID,
+    name: DEMO_CENTER_NAME,
+    is_demo: true,
+    logo_data: null,
+    default_lang: "ar",
+    preset_billing: null,
+    preset_pay: null,
+    setup_done_at: null,
+  },
   role: "owner",
   branches: Object.entries(DEMO_BRANCH_IDS).map(([name, id]) => ({ id, name })),
 };

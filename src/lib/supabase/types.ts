@@ -12,9 +12,25 @@ export type CenterRow = {
   name: string;
   is_demo: boolean;
   next_student_number: number;
+  /** Small embedded image (data:image/…;base64), resized in the browser. */
+  logo_data: string | null;
+  /** Language for people who have not chosen one in their browser. */
+  default_lang: "ar" | "en";
+  /** Setup wizard answers: the defaults for new classes and teachers. */
+  preset_billing: BillingPreset | null;
+  preset_pay: PayPreset | null;
+  setup_done_at: string | null;
   created_by: string | null;
   created_at: string;
 };
+export type BillingPreset = "per_session" | "monthly" | "package" | "term";
+export type PayPreset = "percentage" | "per_present_student" | "per_session" | "room_rent";
+export type CenterUpdateRow = Partial<
+  Pick<
+    CenterRow,
+    "name" | "logo_data" | "default_lang" | "preset_billing" | "preset_pay" | "setup_done_at"
+  >
+>;
 export type BranchRow = { id: string; center_id: string; name: string; created_at: string };
 export type MembershipRow = {
   id: string;
@@ -24,6 +40,7 @@ export type MembershipRow = {
   /** A shared front-desk device (always role front_desk). */
   is_device: boolean;
   device_label: string | null;
+  deactivated_at: string | null;
   created_at: string;
 };
 export type StaffRole = Exclude<MembershipRole, "owner">;
@@ -62,7 +79,10 @@ export type StaffListRow = {
   device_label: string | null;
   has_pin: boolean;
   teacher_names: string[];
+  teacher_ids: string[];
   joined_at: string;
+  /** Set when the owner deactivated this person or device; their history stays. */
+  deactivated_at: string | null;
 };
 export type DeviceStaffRow = { user_id: string; name: string; role: MembershipRole };
 export type ActivePersonRow = DeviceStaffRow & { expires_at: string };
@@ -119,11 +139,12 @@ export type StudentUpdateRow = Partial<
   >
 >;
 
-export type RuleKind = "monthly" | "per_session" | "package";
-/** The app's pay models (CompensationModel in src/lib/finance.ts). */
-export type PayModel = "monthly" | "per_session" | "per_student" | "percentage";
+export type RuleKind = "monthly" | "per_session" | "package" | "term";
+/** The app's pay models (CompensationModel in src/lib/money-engine.ts). */
+export type PayModel = "monthly" | "per_session" | "per_student" | "percentage" | "room_rent";
 /** The same models as stored in teacher_pay_rules.kind. */
-export type PayRuleKind = "fixed_monthly" | "per_session" | "per_present_student" | "percentage";
+export type PayRuleKind =
+  "fixed_monthly" | "per_session" | "per_present_student" | "percentage" | "room_rent";
 /** Billing-rule columns shared by classes (required) and enrollments (all null = use the class rule). Money in piastres. */
 export type RuleColumns = {
   rule_kind: RuleKind | null;
@@ -133,6 +154,8 @@ export type RuleColumns = {
   package_sessions: number | null;
   package_price_piastres: number | null;
   count_no_show: boolean | null;
+  term_price_piastres: number | null;
+  term_installments: number | null;
 };
 /** The teachers table. */
 export type TeacherTableRow = {
@@ -188,6 +211,27 @@ export type ScheduleRow = {
   start_time: string;
   duration_minutes: number;
 };
+export type ExtraKind = "booklet" | "exam_fee" | "registration_fee" | "other";
+export type ExtraRow = {
+  id: string;
+  center_id: string;
+  kind: ExtraKind;
+  name: string;
+  price_piastres: number;
+  class_id: string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type CenterProgress = {
+  setup_done: boolean;
+  has_teacher: boolean;
+  has_class: boolean;
+  has_student: boolean;
+  has_staff: boolean;
+  has_attendance: boolean;
+  has_payment: boolean;
+};
 export type EnrollmentRow = RuleColumns & {
   id: string;
   center_id: string;
@@ -203,13 +247,9 @@ export type EnrollmentRow = RuleColumns & {
 export type Database = {
   public: {
     Tables: {
-      centers: Table<CenterRow, never, { name?: string }>;
+      centers: Table<CenterRow, never, CenterUpdateRow>;
       branches: Table<BranchRow, { center_id: string; name: string }, { name?: string }>;
-      memberships: Table<
-        MembershipRow,
-        { center_id: string; user_id: string; role?: MembershipRole },
-        { role?: MembershipRole }
-      >;
+      memberships: Table<MembershipRow, never, never>;
       students: Table<StudentRow, StudentInsertRow, StudentUpdateRow>;
       teachers: Table<TeacherTableRow, Partial<TeacherTableRow>, Partial<TeacherTableRow>>;
       teacher_pay_rules: Table<
@@ -220,6 +260,12 @@ export type Database = {
       classes: Table<ClassRow, Partial<ClassRow>, Partial<ClassRow>>;
       class_schedules: Table<ScheduleRow, Partial<ScheduleRow>, Partial<ScheduleRow>>;
       enrollments: Table<EnrollmentRow, Partial<EnrollmentRow>, Partial<EnrollmentRow>>;
+      extras: Table<
+        ExtraRow,
+        Pick<ExtraRow, "center_id" | "kind" | "name" | "price_piastres"> &
+          Partial<Pick<ExtraRow, "id" | "class_id" | "active">>,
+        Partial<Pick<ExtraRow, "kind" | "name" | "price_piastres" | "class_id" | "active">>
+      >;
     };
     Views: Record<never, never>;
     Functions: {
@@ -247,6 +293,14 @@ export type Database = {
       revoke_invitation: { Args: { p_invitation: string }; Returns: undefined };
       list_invitations: { Args: { p_center: string }; Returns: InvitationListRow[] };
       center_staff: { Args: { p_center: string }; Returns: StaffListRow[] };
+      set_member_role: {
+        Args: { p_center: string; p_user: string; p_role: StaffRole; p_teacher?: string | null };
+        Returns: undefined;
+      };
+      deactivate_member: { Args: { p_center: string; p_user: string }; Returns: undefined };
+      reactivate_member: { Args: { p_center: string; p_user: string }; Returns: undefined };
+      center_progress: { Args: { p_center: string }; Returns: CenterProgress[] };
+      post_due_installments: { Args: { p_center: string }; Returns: number };
       set_my_pin: { Args: { p_center: string; p_pin: string }; Returns: undefined };
       has_my_pin: { Args: { p_center: string }; Returns: boolean };
       create_device_pairing: { Args: { p_center: string; p_label: string }; Returns: string };

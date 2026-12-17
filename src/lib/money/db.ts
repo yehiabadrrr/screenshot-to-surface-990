@@ -328,6 +328,24 @@ export async function correctEntry(db: Db, c: CorrectionWrite) {
   return (check(r, "Could not save the correction.") ?? []) as { id: string; entry_code: string }[];
 }
 
+export type ExtraChargeWrite = {
+  key: string;
+  centerId: string;
+  studentId: string;
+  extraId: string;
+  quantity: number;
+};
+export async function chargeExtra(db: Db, x: ExtraChargeWrite) {
+  const r = await db.rpc("charge_extra", {
+    p_id: x.key,
+    p_center: x.centerId,
+    p_student: x.studentId,
+    p_extra: x.extraId,
+    p_quantity: x.quantity,
+  });
+  return check(r, "Could not save the charge.") as { id: string; entry_code: string };
+}
+
 export async function sellPackage(db: Db, s: { key: string; enrollmentId: string }) {
   const r = await db.rpc("sell_package", { p_enrollment: s.enrollmentId, p_id: s.key });
   return check(r, "Could not sell the package.") as string;

@@ -23,7 +23,9 @@ import {
   sessionIdFor,
   type BillingRule,
   type Mark,
+  chargeExtra as chargeExtraEntry,
 } from "./money-engine";
+import type { ExtraItem } from "./extras";
 import {
   students as sampleStudents,
   classes as sampleClasses,
@@ -99,6 +101,13 @@ interface Store {
   /** The persisted catalog rows (customer centers only), for edit dialogs. */
   catalogData: PersistedCatalog | undefined;
   sellPackage: (studentId: string, classId: string) => LedgerEntry;
+  /** Demo only: charges an extra in this tab (real centers use useMoneyWrites().chargeExtra). */
+  chargeExtra: (
+    studentId: string,
+    extra: ExtraItem,
+    quantity: number,
+    branch?: string,
+  ) => LedgerEntry;
   // attendance
   actor: Actor;
   setActor: (a: Actor) => void;
@@ -344,6 +353,25 @@ export function LedgerProvider({
     return entry;
   }, []);
 
+  const chargeExtra = useCallback<Store["chargeExtra"]>((studentId, extra, quantity, known) => {
+    const student = ref.current.students.find((s) => s.id === studentId);
+    const branch =
+      (extra.classId ? classById(extra.classId)?.branch : "") || student?.branch || known || "";
+    const r = chargeExtraEntry(ref.current.entries, {
+      studentId,
+      classId: extra.classId,
+      branch,
+      date: todayIso(),
+      price: extra.price,
+      quantity,
+      name: extra.name,
+      enteredBy: CURRENT_USER.name,
+    });
+    commit(r.entries);
+    return r.created;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const setEnrollmentRule: Store["setEnrollmentRule"] = async (studentId, classId, rule) => {
     if (!demo) {
       if (!catalogActions) throw new Error("Saving is not available");
@@ -393,6 +421,7 @@ export function LedgerProvider({
     persistedCatalog: !demo && !!persisted,
     catalogData: demo ? undefined : persisted,
     sellPackage,
+    chargeExtra,
     actor,
     setActor,
     sessions,

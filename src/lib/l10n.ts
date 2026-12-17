@@ -39,7 +39,9 @@ export const ruleKindLabel = (r: BillingRule, t: T) =>
       ? "Monthly fee"
       : r.kind === "per_session"
         ? "Per attended session"
-        : "Session package",
+        : r.kind === "term"
+          ? "Term fee in installments"
+          : "Session package",
   );
 
 export function ruleSummary(r: BillingRule, t: T, lang: Lang) {
@@ -49,6 +51,13 @@ export function ruleSummary(r: BillingRule, t: T, lang: Lang) {
       t("{amount} per attended session", { amount: egp(r.rate, lang) }) +
       (r.chargeNoShow ? ` · ${t("no-shows charged")}` : "")
     );
+  if (r.kind === "term")
+    return r.installments > 1
+      ? t("{amount} per term · {n} installments", {
+          amount: egp(r.price, lang),
+          n: fmtNum(r.installments, lang),
+        })
+      : t("{amount} per term", { amount: egp(r.price, lang) });
   return (
     t("{n} sessions for {amount}", { n: fmtNum(r.sessions, lang), amount: egp(r.price, lang) }) +
     (r.countNoShow ? ` · ${t("no-shows use a session")}` : "")
@@ -61,6 +70,8 @@ export function outcomeText(o: Outcome, t: T, lang: Lang) {
       return t("Unmarked · no charge");
     case "monthly":
       return t("Covered by monthly fee");
+    case "term":
+      return t("Covered by the term fee");
     case "excused":
       return t("Excused · no charge");
     case "absent_free":
@@ -100,6 +111,15 @@ export function noteText(s: string | undefined, t: T, lang: Lang): string | unde
   if (m) return t("Package · {n} sessions", { n: fmtNum(Number(m[1]), lang) });
   m = /^Session (\d{4}-\d{2}-\d{2}) · 1 package session$/.exec(s);
   if (m) return t("Session {date} · 1 package session", { date: shortDateL(m[1]!, lang) });
+  m = /^Term fee · installment (\d+) of (\d+) · due (\d{4}-\d{2}-\d{2})$/.exec(s);
+  if (m)
+    return t("Term fee · installment {k} of {n} · due {date}", {
+      k: fmtNum(Number(m[1]), lang),
+      n: fmtNum(Number(m[2]), lang),
+      date: shortDateL(m[3]!, lang),
+    });
+  m = /^(.+) × (\d+)$/.exec(s);
+  if (m) return `${t(m[1]!)} × ${fmtNum(Number(m[2]), lang)}`;
   m = /^Session (\d{4}-\d{2}-\d{2})$/.exec(s);
   if (m) return t("Session {date}", { date: shortDateL(m[1]!, lang) });
   return t(s);

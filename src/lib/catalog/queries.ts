@@ -30,6 +30,9 @@ function useRefresh(centerId: string) {
     Promise.all([
       qc.invalidateQueries({ queryKey: catalogKey(centerId) }),
       qc.invalidateQueries({ queryKey: studentKeys.center(centerId) }),
+      // Enrolling in a term-fee class posts its first installment.
+      qc.invalidateQueries({ queryKey: ["money", centerId] }),
+      qc.invalidateQueries({ queryKey: ["progress", centerId] }),
     ]).then(() => undefined);
 }
 

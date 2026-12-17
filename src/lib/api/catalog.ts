@@ -40,6 +40,8 @@ const PRICE_HIDDEN = {
   package_sessions: null,
   package_price_piastres: null,
   count_no_show: false,
+  term_price_piastres: null,
+  term_installments: null,
 } as const;
 
 export const getCatalog = createServerFn({ method: "POST" })
@@ -89,6 +91,8 @@ export const getCatalog = createServerFn({ method: "POST" })
         package_sessions: null,
         package_price_piastres: null,
         count_no_show: null,
+        term_price_piastres: null,
+        term_installments: null,
         created_at: "",
         updated_at: "",
       }));

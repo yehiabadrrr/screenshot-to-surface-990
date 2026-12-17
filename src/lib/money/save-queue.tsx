@@ -45,6 +45,18 @@ export type JobInput =
       amount?: number | undefined;
     }
   | {
+      kind: "extra";
+      studentCode: string;
+      studentUuid: string;
+      extraId: string;
+      name: string;
+      /** Unit price, piastres. */
+      price: number;
+      quantity: number;
+      classCode?: string | undefined;
+      branch: string;
+    }
+  | {
       kind: "package";
       studentCode: string;
       classCode: string;
@@ -134,6 +146,16 @@ async function run(centerId: string, job: Job) {
       });
     case "package":
       return api.sellPackage({ data: { key: job.key, enrollmentId: i.enrollmentUuid } });
+    case "extra":
+      return api.chargeExtra({
+        data: {
+          key: job.key,
+          centerId,
+          studentId: i.studentUuid,
+          extraId: i.extraId,
+          quantity: i.quantity,
+        },
+      });
     case "marks":
       return api.markAttendance({
         data: {
@@ -264,6 +286,7 @@ export function SaveQueueProvider({
           await runWithRetries(centerId, job);
           commit(ref.current.filter((j) => j.key !== job.key));
           await qc.invalidateQueries({ queryKey: ["money", centerId] });
+          void qc.invalidateQueries({ queryKey: ["progress", centerId] });
         } catch (e) {
           // Network failures ("Failed to fetch") read as a connection problem; database refusals keep their message.
           const offline =

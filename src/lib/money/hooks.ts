@@ -43,6 +43,7 @@ import {
   type StoredEntry,
 } from "./rows";
 import { newKey, useSaveQueue, type Job } from "./save-queue";
+import type { ExtraItem } from "@/lib/extras";
 
 export type SaveState = "saving" | "failed";
 /** An entry as a screen shows it: stored, or still in the save queue. */
@@ -170,6 +171,18 @@ function queuedEntries(jobs: Job[], today: string): ViewEntry[] {
         amount: i.price,
         packageSessions: i.sessions,
         note: `Package · ${i.sessions} sessions`,
+      });
+    if (i.kind === "extra")
+      out.push({
+        ...base,
+        id: `NEW-${j.key.slice(0, 6)}`,
+        type: "Charge",
+        studentId: i.studentCode,
+        classId: i.classCode,
+        branch: i.branch,
+        date: today,
+        amount: i.price * i.quantity,
+        note: i.quantity > 1 ? `${i.name} × ${i.quantity}` : i.name,
       });
     if (i.kind === "correction") {
       const o = i.original;
@@ -875,6 +888,39 @@ export function useMoneyWrites() {
       );
       const [reversal, replacement] = queuedEntries([job], s.today);
       return { reversal: reversal!, ...(replacement ? { replacement } : {}) };
+    },
+    /** Charges an extra (booklet, exam or registration fee). `key`: one per dialog opening. */
+    chargeExtra(
+      studentId: string,
+      extra: ExtraItem,
+      quantity: number,
+      key?: string,
+      /** A student created a moment ago is not in the loaded roster yet: pass their uuid and branch. */
+      known?: { studentUuid: string; branch: string },
+    ): ViewEntry {
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20)
+        throw new Error("Quantity must be between 1 and 20");
+      const branch =
+        (extra.classId ? L.classById(extra.classId)?.branch : undefined) ??
+        L.findStudent(studentId)?.branch ??
+        known?.branch ??
+        "";
+      if (s.local) return L.chargeExtra(studentId, { ...extra }, quantity, branch);
+      const job = enqueue(
+        {
+          kind: "extra",
+          studentCode: studentId,
+          studentUuid: known?.studentUuid ?? need(s.studentUuid(studentId), "This student"),
+          extraId: extra.id,
+          name: extra.name,
+          price: extra.price,
+          quantity,
+          classCode: extra.classId,
+          branch,
+        },
+        key,
+      );
+      return queuedEntries([job], s.today)[0]!;
     },
     sellPackage(studentId: string, classId: string): ViewEntry {
       if (s.local) return L.sellPackage(studentId, classId);

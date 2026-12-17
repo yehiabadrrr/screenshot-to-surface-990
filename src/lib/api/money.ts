@@ -157,6 +157,18 @@ export const correctEntry = createServerFn({ method: "POST" })
   .validator((d: unknown) => correctEntryInput.parse(d))
   .handler(async ({ data: d, context }) => json(await q.correctEntry(context.supabase, d)));
 
+const chargeExtraInput = z.object({
+  key: uuid,
+  ...center,
+  studentId: uuid,
+  extraId: uuid,
+  quantity: z.number().int().min(1).max(20),
+});
+export const chargeExtra = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => chargeExtraInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.chargeExtra(context.supabase, d)));
+
 const sellPackageInput = z.object({ key: uuid, enrollmentId: uuid });
 export const sellPackage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

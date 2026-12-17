@@ -40,10 +40,29 @@ export function ruleFromColumns(c: RuleColumns): BillingRule | null {
         price: num(c.package_price_piastres),
         countNoShow: !!c.count_no_show,
       };
+    case "term":
+      return {
+        kind: "term",
+        price: num(c.term_price_piastres),
+        installments: num(c.term_installments),
+      };
     default:
       return null;
   }
 }
+
+/** The headline price of a rule: monthly fee, session rate, package price or term price. */
+export const rulePrice = (rule: BillingRule) =>
+  rule.kind === "monthly" ? rule.fee : rule.kind === "per_session" ? rule.rate : rule.price;
+
+/** "Physics، Chemistry, Math" → ["Physics", "Chemistry", "Math"] (teachers.subject holds several). */
+export const splitSubjects = (subject: string) =>
+  subject
+    .split(/[،,]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+export const joinSubjects = (subjects: string[]) =>
+  [...new Set(subjects.map((s) => s.trim()).filter(Boolean))].join("، ");
 
 /** BillingRule → rule columns (every column set, so switching kinds clears the old values). */
 export function columnsFromRule(r: BillingRule | null): RuleColumns {
@@ -55,6 +74,8 @@ export function columnsFromRule(r: BillingRule | null): RuleColumns {
     package_sessions: null,
     package_price_piastres: null,
     count_no_show: null,
+    term_price_piastres: null,
+    term_installments: null,
   };
   if (!r) return empty;
   if (r.kind === "monthly") return { ...empty, rule_kind: "monthly", fee_piastres: r.fee };
@@ -64,6 +85,13 @@ export function columnsFromRule(r: BillingRule | null): RuleColumns {
       rule_kind: "per_session",
       session_rate_piastres: r.rate,
       charge_no_show: r.chargeNoShow,
+    };
+  if (r.kind === "term")
+    return {
+      ...empty,
+      rule_kind: "term",
+      term_price_piastres: r.price,
+      term_installments: r.installments,
     };
   return {
     ...empty,
@@ -163,8 +191,7 @@ export function buildCatalog(
         WEEK_ORDER.indexOf(a.weekday) - WEEK_ORDER.indexOf(b.weekday) ||
         a.start_time.localeCompare(b.start_time),
     );
-    const fee =
-      rule.kind === "monthly" ? rule.fee : rule.kind === "per_session" ? rule.rate : rule.price;
+    const fee = rulePrice(rule);
     classes.push({
       id: c.class_code,
       name: c.name,
@@ -210,6 +237,7 @@ export const PAY_RULE_KIND: Record<PayModel, PayRuleKind> = {
   per_session: "per_session",
   per_student: "per_present_student",
   percentage: "percentage",
+  room_rent: "room_rent",
 };
 const MODEL = Object.fromEntries(Object.entries(PAY_RULE_KIND).map(([m, k]) => [k, m])) as Record<
   PayRuleKind,

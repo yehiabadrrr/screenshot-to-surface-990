@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 import { canOpen, homeFor, routeOf, usesPin, CONSOLE_ROUTES } from "./access";
 
 describe("console access by role", () => {
-  it("owners and accountants open every screen", () => {
+  it("owners open every screen; accountants every screen but members", () => {
     for (const r of CONSOLE_ROUTES) {
       expect(canOpen("owner", r)).toBe(true);
-      expect(canOpen("accountant", r)).toBe(true);
+      expect(canOpen("accountant", r)).toBe(r !== "/members");
     }
+  });
+  it("only owners manage members", () => {
+    for (const role of ["accountant", "front_desk", "teacher", "assistant"] as const)
+      expect(canOpen(role, "/members")).toBe(false);
   });
   it("front desk: students, classes, attendance, messages; no reports, finance or teachers", () => {
     expect(canOpen("front_desk", "/students/S-1001")).toBe(true);

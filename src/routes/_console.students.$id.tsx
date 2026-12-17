@@ -79,6 +79,7 @@ import {
 } from "@/lib/money/hooks";
 import { SaveBadge } from "@/components/app/unsaved";
 import { RecordPaymentDialog } from "@/components/app/record-payment";
+import { ChargeExtraButton } from "@/components/app/charge-extra";
 import { useI18n } from "@/lib/i18n";
 import {
   fmtNum,
@@ -333,6 +334,7 @@ function Profile() {
                   </a>
                 </Button>
               )}
+              <ChargeExtraButton studentId={s.id} />
               <RecordPaymentDialog
                 studentId={s.id}
                 trigger={

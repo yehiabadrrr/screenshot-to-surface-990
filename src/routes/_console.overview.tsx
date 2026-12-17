@@ -83,6 +83,7 @@ import {
 import { pageHead } from "@/lib/head";
 import { cn } from "@/lib/utils";
 
+import { FirstDayChecklist } from "@/components/app/first-day-checklist";
 export const Route = createFileRoute("/_console/overview")({
   head: pageHead(
     "Overview",
@@ -213,6 +214,7 @@ function Overview() {
     <ScopeCtx.Provider value={scope}>
       <div className="mx-auto max-w-[90rem] space-y-6">
         <LoadError error={scope.loadError} retry={scope.retry} />
+        <FirstDayChecklist home="/overview" />
         {/* Period + branch: in the header from 1280px, here below it (same shared filter). */}
         <div className="xl:hidden">
           <PeriodBranchFilter />

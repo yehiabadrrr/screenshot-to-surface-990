@@ -4,7 +4,8 @@ import type { MembershipRole } from "@/lib/supabase/types";
  * Which console screens each role may open. Mirrors the RLS rules (supabase/migrations): the database is the
  * real boundary; this keeps people away from screens whose data they cannot read.
  *
- *  owner, accountant   everything
+ *  owner               everything, and the only role that manages members (RLS: center_staff, set_member_role)
+ *  accountant          everything but members
  *  front_desk          students, classes, attendance, guardian messages; no overview or finance totals
  *                      (reports), no teachers or payouts. A shared front-desk device is always front_desk.
  *  teacher             attendance and their own classes (RLS returns only those)
@@ -20,13 +21,14 @@ export const CONSOLE_ROUTES = [
   "/teachers",
   "/reports",
   "/communications",
+  "/members",
   "/settings",
 ] as const;
 export type ConsoleRoute = (typeof CONSOLE_ROUTES)[number];
 
 const ACCESS: Record<MembershipRole, readonly ConsoleRoute[]> = {
   owner: CONSOLE_ROUTES,
-  accountant: CONSOLE_ROUTES,
+  accountant: CONSOLE_ROUTES.filter((r) => r !== "/members"),
   front_desk: ["/students", "/classes", "/attendance", "/communications", "/settings"],
   assistant: ["/attendance", "/settings"],
   teacher: ["/attendance", "/classes", "/settings"],

@@ -32,6 +32,7 @@ function Onboarding() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<string | null>(null);
   const centers = useQuery({
     queryKey: ["centers", user?.id],
     queryFn: () => getMyCenters(),
@@ -39,7 +40,9 @@ function Onboarding() {
   });
 
   if (status === "signedOut") return <Navigate to="/login" />;
-  if (centers.data?.length) return <Navigate to="/overview" />;
+  // A center created here goes on to the setup wizard; someone who already has a center goes to the console.
+  if (created) return <Navigate to="/setup" search={{ center: created }} replace />;
+  if (centers.data?.length && !busy) return <Navigate to="/overview" />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -55,12 +58,17 @@ function Onboarding() {
     setErrors({});
     setBusy(true);
     try {
-      await createCenter({ data: parsed.data });
+      const id = await createCenter({ data: parsed.data });
+      try {
+        localStorage.setItem("markazly-center", id);
+      } catch {
+        /* the console falls back to the first center */
+      }
       await qc.invalidateQueries({ queryKey: ["centers"] });
-      void navigate({ to: "/overview", replace: true });
+      // Next: how the center already works (the setup wizard), then the console.
+      setCreated(id);
     } catch (err) {
       setError(t(errorMessage(err, "Could not create the center.")));
-    } finally {
       setBusy(false);
     }
   };

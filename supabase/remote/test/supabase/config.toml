@@ -57,6 +57,9 @@ max_frequency = "5s"
 201000000204 = "env(SUPABASE_TEST_OTP)"
 201000000205 = "env(SUPABASE_TEST_OTP)"
 201000000301 = "env(SUPABASE_TEST_OTP)"
+# Browser walkthroughs of a brand-new center: its owner (401) and a member it invites (402).
+201000000401 = "env(SUPABASE_TEST_OTP)"
+201000000402 = "env(SUPABASE_TEST_OTP)"
 
 [auth.sms.twilio]
 enabled = true
