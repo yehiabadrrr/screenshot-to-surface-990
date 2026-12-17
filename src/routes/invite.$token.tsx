@@ -17,7 +17,7 @@ import { pageHead } from "@/lib/head";
  */
 export const Route = createFileRoute("/invite/$token")({
   ssr: false,
-  head: pageHead("Invitation", "Join your center on Markazly."),
+  head: pageHead("Invitation", "Join your center on Markezly."),
   component: InvitePage,
 });
 
@@ -52,7 +52,7 @@ function InvitePage() {
   if (status !== "signedIn" || isDevice)
     return (
       <AuthLayout
-        title={t("You're invited to Markazly")}
+        title={t("You're invited to Markezly")}
         subtitle={t("Sign in with your mobile number to see the invitation and join your center.")}
       >
         {isDevice ? (
@@ -144,7 +144,7 @@ function InvitePage() {
       >
         {state === "joined" && (
           <Button asChild className="h-11 w-full">
-            <Link to="/overview">{t("Open Markazly")}</Link>
+            <Link to="/overview">{t("Open Markezly")}</Link>
           </Button>
         )}
       </AuthLayout>

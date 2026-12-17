@@ -142,17 +142,17 @@ export const LANDING_COPY = {
     footer: "إدارة السناتر والمراكز التعليمية في مصر.",
   },
   en: {
-    title: "Markazly · Attendance, fees and teacher pay for education centers in Egypt",
+    title: "Markezly · Attendance, fees and teacher pay for education centers in Egypt",
     description:
-      "Markazly turns every session into a ledger line: monthly, per-session and package fees, cash, InstaPay and Fawry, and teacher pay, in Arabic and English.",
-    brand: "Markazly",
+      "Markezly turns every session into a ledger line: monthly, per-session and package fees, cash, InstaPay and Fawry, and teacher pay, in Arabic and English.",
+    brand: "Markezly",
     langSwitch: "العربية",
     darkMode: "Dark mode",
     lightMode: "Light mode",
     signIn: "Sign in",
     cta: "Open the demo",
     wa: "Book a demo on WhatsApp",
-    waText: "Hi, I'd like to book a Markazly demo.",
+    waText: "Hi, I'd like to book a Markezly demo.",
     chapters: [
       "The front desk",
       "Where it slips",
@@ -212,7 +212,7 @@ export const LANDING_COPY = {
       ["Malak Farouk", "InstaPay"],
     ],
     gone: "Who changed it? Why? When? No trace.",
-    bLabel: "In Markazly",
+    bLabel: "In Markezly",
     bSub: "3 entries · none edited",
     ledger: [
       { what: "Payment · InstaPay · Logy Soliman", by: "Reem, front desk" },
@@ -256,7 +256,7 @@ export const LANDING_COPY = {
     shotT: "See the bill before it posts",
     shotD: "Before you finalize, see how each status bills under the class's rule.",
     shotAlt:
-      "Markazly attendance screen: the student roster and a billing preview under the class rule",
+      "Markezly attendance screen: the student roster and a billing preview under the class rule",
     railEnd:
       "Per branch or for the whole center, in Arabic and English, from a phone at the classroom door.",
     faqH: "Questions owners ask",

@@ -67,7 +67,7 @@ function useInviteMessage() {
   const { center } = useCenter();
   return (inv: Pick<InvitationListRow, "display_name" | "role" | "token">) =>
     t(
-      "Hi {name}, {center} invites you to Markazly as {role}. Open the link and sign in with your mobile number: {url}",
+      "Hi {name}, {center} invites you to Markezly as {role}. Open the link and sign in with your mobile number: {url}",
       {
         name: inv.display_name ?? "",
         center: center.name,

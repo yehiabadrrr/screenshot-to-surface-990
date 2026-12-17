@@ -25,7 +25,7 @@ import { splitSubjects } from "@/lib/catalog/model";
 export const Route = createFileRoute("/_console/teachers")({
   head: pageHead(
     "Teacher Management",
-    "Teaching staff, subjects, assigned classes and pay models in Markazly.",
+    "Teaching staff, subjects, assigned classes and pay models in Markezly.",
   ),
   component: Page,
 });

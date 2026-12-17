@@ -445,7 +445,7 @@ export const arUi: Record<string, string> = {
   "Guardians of students with an outstanding balance at the end of the selected period":
     "أولياء أمور الطلاب الذين عليهم رصيد مستحق في نهاية الفترة المحددة",
   "No outstanding balances": "لا توجد أرصدة مستحقة",
-  "Opens WhatsApp with the guardian's number. Nothing is sent from Markazly and nothing is logged.":
+  "Opens WhatsApp with the guardian's number. Nothing is sent from Markezly and nothing is logged.":
     "يفتح واتساب برقم ولي الأمر. لا يُرسَل شيء من مركزلي ولا يُسجَّل شيء.",
   "Where click-to-chat lives": "أين تجد المحادثة بنقرة",
   "Student and guardian WhatsApp buttons": "أزرار واتساب للطالب وولي الأمر",
@@ -463,7 +463,7 @@ export const arUi: Record<string, string> = {
 
   // Settings
   "Read-only": "للعرض فقط",
-  "Shown across Markazly. Editing needs saved data, which isn't set up yet.":
+  "Shown across Markezly. Editing needs saved data, which isn't set up yet.":
     "يظهر في كل أنحاء مركزلي. التعديل يتطلب بيانات محفوظة لم تُجهَّز بعد.",
   "{n} branches": "{n} فروع",
   "Every financial figure can be filtered by branch.": "يمكن تصفية كل رقم مالي حسب الفرع.",
@@ -476,7 +476,7 @@ export const arUi: Record<string, string> = {
   // Phase 1 — authentication
   "Welcome back": "مرحبًا بعودتك",
   "Sign in to manage your center.": "سجّل الدخول لإدارة مركزك.",
-  "New to Markazly?": "جديد على مركزلي؟",
+  "New to Markezly?": "جديد على مركزلي؟",
   "Create an account": "أنشئ حسابًا",
   "Enter your email and password.": "أدخل بريدك الإلكتروني وكلمة المرور.",
   "Signing in…": "جارٍ تسجيل الدخول…",
@@ -541,7 +541,7 @@ export const arUi: Record<string, string> = {
   // Phase 1 — console and students
   "Loading your center…": "جارٍ تحميل مركزك…",
   "Loading students…": "جارٍ تحميل الطلاب…",
-  "Markazly could not load your data": "تعذّر على مركزلي تحميل بياناتك",
+  "Markezly could not load your data": "تعذّر على مركزلي تحميل بياناتك",
   "Try again": "حاول مرة أخرى",
   "Switch center": "تبديل المركز",
   "Demo Center": "المركز التجريبي",
@@ -594,10 +594,10 @@ export const arUi: Record<string, string> = {
   "vs {month}": "مقارنة بـ{month}",
   "{a} active of {n} students": "{a} نشط من {n} طالب",
   "Omar Hassan": "عمر حسن",
-  "Sign in to Markazly": "تسجيل الدخول إلى مركزلي",
+  "Sign in to Markezly": "تسجيل الدخول إلى مركزلي",
   // Public in-browser demo
   "Sample center": "مركز تجريبي",
-  "You're exploring Markazly with sample data. Nothing is saved, and it resets when you refresh.":
+  "You're exploring Markezly with sample data. Nothing is saved, and it resets when you refresh.":
     "أنت تستكشف مركزلي ببيانات تجريبية. لا يُحفظ شيء، وتعود البيانات كما كانت عند التحديث.",
   "Create your center": "أنشئ مركزك",
   "Exit demo": "الخروج من التجربة",
@@ -715,7 +715,7 @@ export const arUi: Record<string, string> = {
   "You will be its owner. You can add more branches later.":
     "هتبقى صاحب المركز. تقدر تزوّد فروع بعدين.",
   // Invitations
-  "You're invited to Markazly": "معزوم على مركزلي",
+  "You're invited to Markezly": "معزوم على مركزلي",
   "Sign in with your mobile number to see the invitation and join your center.":
     "ادخل برقم موبايلك عشان تشوف الدعوة وتنضم للمركز.",
   "Sign in to continue": "ادخل عشان تكمّل",
@@ -732,7 +732,7 @@ export const arUi: Record<string, string> = {
   "This invitation has expired": "الدعوة دي خلص وقتها",
   "This invitation can't be used anymore": "الدعوة دي مبقتش شغالة",
   "Ask the center for a new link.": "اطلب من المركز لينك جديد.",
-  "Open Markazly": "افتح مركزلي",
+  "Open Markezly": "افتح مركزلي",
   "Join {center}": "انضم لـ{center}",
   "As assistant to {teacher}": "مساعد لـ{teacher}",
   "As {role}": "بصفتك {role}",
@@ -769,7 +769,7 @@ export const arUi: Record<string, string> = {
   "Link ready. Send it on WhatsApp:": "اللينك جاهز. ابعته على واتساب:",
   "Link ready. Send it on WhatsApp; the owner approves your assistant after they accept.":
     "اللينك جاهز. ابعته على واتساب، وصاحب المركز هيوافق على مساعدك بعد ما يقبل.",
-  "Hi {name}, {center} invites you to Markazly as {role}. Open the link and sign in with your mobile number: {url}":
+  "Hi {name}, {center} invites you to Markezly as {role}. Open the link and sign in with your mobile number: {url}":
     "أهلاً {name}، {center} بيعزمك على مركزلي كـ{role}. افتح اللينك وادخل برقم موبايلك: {url}",
   "Copy link": "انسخ اللينك",
   "Link copied": "اتنسخ اللينك",
