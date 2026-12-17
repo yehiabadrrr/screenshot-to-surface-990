@@ -179,6 +179,40 @@ Record each production release here: date, migrations applied, who applied them,
 | 2026-11-28 | `20261127090000` … `20261128130000` (7 migrations: step 2, schema v2) | yehiabadrrr, with Claude Code | Test project first: counts, 300 balances to the piastre, ledger UPDATE/DELETE refused. Production: read-only JSON backup (no Docker), history 11/11 in sync, 300 students unchanged, no `admin` left, 300 guardians, ledger UPDATE/DELETE/TRUNCATE refused. PR #1 merged as `3e7aa66` after CI; published in Lovable; smoke test: `/demo` and the signed-in console (Overview, Students, Classes, Teachers, Finance, Attendance, Settings) load. Not checked: creating a class and a teacher (no customer center in production). Checked on the test project on 28 November 2026 with step 3 (live suite and in the browser). |
 | 2026-11-28 | `20261128200000`, `20261128210000` (step 3: sign-in, invitations, devices, PINs) + production auth settings (anonymous sign-ins on, redirect URLs) | yehiabadrrr, with Claude Code | Test project first: both migrations, auth settings, live RLS suite 13/13 twice (one phone user per role in two centers; creating a teacher and a class included), browser walkthrough in Arabic at 375 px (code sign-in, onboarding, teacher + class, invitation link, PIN, device pairing, writes name the PIN person), Demo Center 12/18/300, ledger UPDATE/DELETE refused. Production: read-only JSON backup, history 13/13 in sync, 300 students unchanged, new tables and functions present, TRUNCATE on the ledger refused, `config push` changed exactly the 2 declared properties. PR #3 merged as `cea8335` after CI; published in Lovable. Smoke test found that Sign out froze the page (redirect loop); fixed in PR #4 and published. Live checks after the fix: `/demo` without sign-in; signed-in Overview, Students, Classes, Teachers, Settings, Attendance load; Sign out lands on `/login`; email sign-in by link works end to end. Not checked on production: creating a class and a teacher (only the read-only Demo Center exists there; checked on the test project). |
 | 2026-11-29 | `20261129100000` (step 4: keyed money writes, per-student attendance, read models; `amend_attendance` fix) | yehiabadrrr, with Claude Code | Test project first: migration, history 14/14, Demo Center 292 balances = 6,497,000 piastres (the engine's figure), live RLS suite 14/14 (two devices included), browser walkthrough of a real center (two browsers on one session, 375 px Arabic; four bugs found and fixed before release). Production: **no full backup** (none available; the owner chose to go ahead): read-only JSON export of every table, the history, policies, functions, views and columns; production held only the Demo Center (300 students, no money, no customer center). `db push` with the owner's go; history 14/14, 300 students unchanged, 8 functions and 4 views present, realtime on attendance and sessions, no `admin`, ledger guard triggers present (ledger empty, so UPDATE/DELETE had no row to refuse; TRUNCATE refused). PR #6 merged as `b327970` (one `check` run red on the test project's 20-pairings-a-day limit; the same commit's other `check` run and both `database` runs green); published in Lovable. Smoke test: live site serves `<html lang="ar" dir="rtl">`; `/demo` opens without sign-in, Overview/Attendance/Finance load in Arabic with no errors, no pending items, figures reconcile, Finalize label readable; signed-out `/overview` goes to `/login`. Not checked on production: a signed-in real center (none exists yet). |
+| 2026-12-17 | `20261130090000` (step 5: center profile and presets, members deactivated never deleted, `set_member_role`, room-rent pay, term fees in installments, extras and `charge_extra`, `center_progress`, limits counting only unused codes and invitations) | yehiabadrrr, with Claude Code | Test project (resumed after Supabase paused it for inactivity): history 15/15, Demo Center 12/18/300, live RLS suite 16/16 locally and in CI (one CI run failed only because three copies of the suite signed in the same test numbers at once; rerun green), browser walkthrough of a new owner at 375 px in Arabic in 17 min 34 s (four bugs found and fixed before release). Production: **no full backup** (none available; by the owner's rule none is needed while no real center has ledger entries, checked read-only the same day: only the Demo Center, 0 ledger entries, 0 customer students or members). `db push` with the owner's go; history 15/15, counts unchanged (1 center, 300 students, 1 membership, 0 entries), `extras` with RLS and 3 policies, 8 new functions, 10 new columns, no client UPDATE/DELETE on `memberships`, ledger guard triggers present, TRUNCATE refused. PR #8 merged as `a486152` after CI; published in Lovable. Smoke test: new bundle `index-Dli85uve.js`, `/setup` and `/members` 200, `<html lang="ar" dir="rtl">`; signed-out `/overview` goes to `/login`; `/demo` opens without sign-in, Overview, Classes (extras section) and Members load in Arabic at 375 px with no console errors. Not checked on production: a signed-in real center (none exists yet). |
+
+### Step 5 (editable setup and a guided start), released 17 December 2026
+
+Pending migration: `20261130090000_step5_setup`. Additive for data, with one rule change for clients: memberships
+can no longer be updated or deleted through the API (owners use `set_member_role` and `deactivate_member`).
+
+Test project, 6 and 17 December 2026 (Claude Code, at the owner's request): migration applied on 29 November, history
+15/15. Two test numbers added for new-center walkthroughs (`201000000401` owner, `201000000402` member; `config push`
+changed exactly those 2 properties). The project was **paused by Supabase after 11 days without use** and had to be
+resumed from the dashboard of the account that owns it (GitHub sign-in as yehiabadrrr; a second Supabase account,
+"YehiaBadrr's Org", owns an unrelated project). While it was paused, the read-only production check could not relink
+the CLI to it and left it linked to production; the check script now unlinks when that relink fails.
+
+Walkthrough of a new owner (01000000401), Arabic, 375 px, 17 min 34 s from first visit to a completed first-day
+checklist (target: under 20 minutes; about 5 of those minutes were spent diagnosing the first bug below): sign-up, the
+setup wizard (monthly, percentage), 2 teachers (phone typed as +20; percentage in Arabic digits), 3 classes (monthly,
+per session, term fee 1,500 in 3 installments), center renamed, a branch renamed and one added, a member invited by
+WhatsApp link, joined and deactivated, a student enrolled (December fee 400 + installment 1 of 500 posted), a booklet
+charged with a double tap (one charge, 75), a payment of 500, a check-in. Found and fixed before release:
+
+1. Deactivate and Reactivate, and approve / decline / cancel on invitations (since step 3, so also on production
+   until this release), ran in the browser without the signed-in client ("reading 'rpc'"): they were server functions
+   built inside helper functions. Each is now a top-level export; `src/lib/api/server-fns.test.ts` fails otherwise.
+2. "Create center" went to Overview instead of the setup wizard (a redirect race in `/onboarding`).
+3. Member actions in Arabic addressed a man ("أوقفه"); now about the account ("وقّف الحساب").
+4. Add student showed the optional guardian fields open; now under "More details", and its class checkboxes are named.
+
+Not reproduced: once, a new center's first class appeared only after a reload (first call to that server function on a
+freshly started dev server); a second new center showed its first class at once. Not changed: Record payment (step 4)
+still shows its optional fields open; the demo's sample extras keep English names in the Arabic interface.
+
+Main has no branch protection yet (section 0, item 2), and production still has no full backup: set one up before
+the first customer center records a payment.
 
 ### Step 4 (the console on real data), released 29 November 2026 without a full backup
 
