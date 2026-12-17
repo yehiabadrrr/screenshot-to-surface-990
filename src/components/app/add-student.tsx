@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { RuleEditor, ruleIsValid } from "./rule-editor";
+import { MoreDetails } from "./form-bits";
 import { useExtras } from "@/lib/setup/queries";
 import { registrationFee } from "@/lib/extras";
 import { useMoneyWrites } from "@/lib/money/hooks";
@@ -254,18 +255,20 @@ export function AddStudent({
               )}
             </div>
           </fieldset>
-          <fieldset className="grid gap-3 sm:grid-cols-2">
-            <legend className="mb-3 text-sm font-medium">{t("Guardian")}</legend>
-            {field("st-g", "Guardian name", guardian, setGuardian)}
-            {field(
-              "st-gp",
-              "Guardian phone",
-              guardianPhone,
-              setGuardianPhone,
-              errors.guardianPhone,
-              true,
-            )}
-          </fieldset>
+          {/* Optional, so collapsed ("required fields only"); open when something is already filled in. */}
+          <MoreDetails label="Guardian" defaultOpen={!!guardian || !!guardianPhone}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {field("st-g", "Guardian name", guardian, setGuardian)}
+              {field(
+                "st-gp",
+                "Guardian phone",
+                guardianPhone,
+                setGuardianPhone,
+                errors.guardianPhone,
+                true,
+              )}
+            </div>
+          </MoreDetails>
         </>
       )}
       {step === 1 && (
@@ -279,6 +282,7 @@ export function AddStudent({
                   className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2 rounded p-2 text-sm hover:bg-muted"
                 >
                   <Checkbox
+                    aria-label={item.name}
                     checked={picked.includes(item.id)}
                     onCheckedChange={(on) => {
                       setPicked((previous) =>

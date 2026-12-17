@@ -32,6 +32,7 @@ function Onboarding() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<string | null>(null);
   const centers = useQuery({
     queryKey: ["centers", user?.id],
     queryFn: () => getMyCenters(),
@@ -39,6 +40,8 @@ function Onboarding() {
   });
 
   if (status === "signedOut") return <Navigate to="/login" />;
+  // A center created here goes on to the setup wizard; someone who already has a center goes to the console.
+  if (created) return <Navigate to="/setup" search={{ center: created }} replace />;
   if (centers.data?.length && !busy) return <Navigate to="/overview" />;
 
   const submit = async (e: FormEvent) => {
@@ -63,10 +66,9 @@ function Onboarding() {
       }
       await qc.invalidateQueries({ queryKey: ["centers"] });
       // Next: how the center already works (the setup wizard), then the console.
-      void navigate({ to: "/setup", search: { center: id }, replace: true });
+      setCreated(id);
     } catch (err) {
       setError(t(errorMessage(err, "Could not create the center.")));
-    } finally {
       setBusy(false);
     }
   };

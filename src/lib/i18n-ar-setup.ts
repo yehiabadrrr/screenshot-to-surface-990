@@ -156,7 +156,7 @@ export const arSetup: Record<string, string> = {
     "من أسئلة البداية. أي مجموعة أو مدرس جديد بيبدأ بيها، وكل واحد ممكن يختلف.",
   "Default saved": "اتحفظ",
   "Invite staff, change roles, deactivate people and set up front-desk devices.":
-    "ادعي الموظفين، غيّر أدوارهم، أوقفهم، وجهّز أجهزة الاستقبال.",
+    "ادعي الموظفين، غيّر أدوارهم، وقّف حساباتهم، وجهّز أجهزة الاستقبال.",
   "Open members": "افتح الموظفين",
   "Your own choice, saved in this browser. Arabic uses right-to-left layout; names stay as entered.":
     "اختيارك انت، بيتحفظ على المتصفح ده. العربي من اليمين للشمال؛ والأسامي زي ما اتكتبت.",
@@ -164,15 +164,16 @@ export const arSetup: Record<string, string> = {
   // Members
   Members: "الموظفين",
   "Staff, roles and devices": "الموظفين وأدوارهم والأجهزة",
-  "Invite, change roles, deactivate. Nobody is deleted.": "ادعي، غيّر الأدوار، أوقف. محدش بيتمسح.",
+  "Invite, change roles, deactivate. Nobody is deleted.":
+    "ادعي، غيّر الأدوار، وقّف الحسابات. محدش بيتمسح.",
   "Change role": "غيّر الدور",
-  Deactivate: "أوقفه",
-  Reactivate: "رجّعه",
+  Deactivate: "وقّف الحساب",
+  Reactivate: "رجّع الحساب",
   Deactivated: "موقوفين",
   "They can't sign in. Everything they recorded stays in the ledger.":
     "مايقدروش يدخلوا. كل اللي سجّلوه بيفضل في الدفتر.",
-  "{name} can no longer sign in to this center": "{name} مابقاش يقدر يدخل السنتر",
-  "{name} is active again": "{name} رجع تاني",
+  "{name} can no longer sign in to this center": "حساب {name} اتوقف",
+  "{name} is active again": "حساب {name} رجع يشتغل",
   Unpair: "افصل الجهاز",
   "The device is unpaired": "الجهاز اتفصل",
   Role: "الدور",
@@ -197,7 +198,7 @@ export const arSetup: Record<string, string> = {
   "Member not found": "الشخص ده مش موجود",
   "A front-desk device keeps the front desk role": "جهاز الاستقبال بيفضل استقبال",
   "An owner keeps the owner role": "صاحب السنتر بيفضل صاحب السنتر",
-  "Reactivate this person first": "رجّع الشخص ده الأول",
+  "Reactivate this person first": "رجّع الحساب ده الأول",
   "Choose the teacher": "اختار المدرس",
   "Choose a staff role": "اختار الدور",
   "This teacher already has an account": "المدرس ده عنده حساب قبل كده",
