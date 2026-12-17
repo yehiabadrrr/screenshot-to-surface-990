@@ -230,7 +230,8 @@ export function useRemoteDoor() {
           classId: a.classId,
           studentId: a.studentId,
           payment: res.payment,
-          already: res.payment ? null : res.already,
+          // Only a collection can be "already collected"; a plain check-in just sees the earlier payment.
+          already: res.payment || !a.amount ? null : res.already,
           queued: false,
           madeMark: Boolean(res.created),
         };
