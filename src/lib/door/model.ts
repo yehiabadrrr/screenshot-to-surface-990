@@ -185,6 +185,13 @@ export type DoorCard = {
   makeupClassId: string | null;
   present: boolean;
   collected: DoorPayment[];
+  /** The billing model the card bills against (the own class for a make-up). */
+  ruleKind: BillingRule["kind"] | null;
+  /**
+   * What "Collect more" suggests after a payment today. The balance already counts today's door payments; a
+   * per-session class charges today's session only when it is approved, so it adds the rate.
+   */
+  collectMore: number;
 };
 
 /** What the card shows for a student in a session's class. */
@@ -195,14 +202,18 @@ export function cardFor(m: DoorModel, classId: string, studentId: string): DoorC
   const enrollment = here ?? other;
   const cls = enrollment ? m.classes.get(enrollment.classId) : undefined;
   const rule = enrollment ? (enrollment.rule ?? cls?.rule ?? null) : null;
+  const balance = m.balances.get(studentId) ?? 0;
+  const status = doorStatus({
+    rule,
+    balance,
+    packageLeft: enrollment ? (m.packages.get(k(enrollment.classId, studentId)) ?? 0) : 0,
+    enrolledHere: Boolean(here),
+  });
   return {
     studentId,
-    status: doorStatus({
-      rule,
-      balance: m.balances.get(studentId) ?? 0,
-      packageLeft: enrollment ? (m.packages.get(k(enrollment.classId, studentId)) ?? 0) : 0,
-      enrolledHere: Boolean(here),
-    }),
+    status,
+    ruleKind: rule?.kind ?? null,
+    collectMore: rule?.kind === "per_session" ? Math.max(0, balance + rule.rate) : status.suggested,
     makeupEnrollmentId: here ? null : (other?.id ?? null),
     makeupClassId: here ? null : (other?.classId ?? null),
     present: m.marks.get(k(classId, studentId)) === "present",

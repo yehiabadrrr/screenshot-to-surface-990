@@ -6,13 +6,17 @@ import type { MembershipRole } from "@/lib/supabase/types";
  *
  *  owner               everything, and the only role that manages members (RLS: center_staff, set_member_role)
  *  accountant          everything but members
- *  front_desk          students, classes, attendance, guardian messages; no overview or finance totals
+ *  front_desk          Door Mode (home), students, classes, attendance, guardian messages; no overview or finance totals
  *                      (reports), no teachers or payouts. A shared front-desk device is always front_desk.
  *  teacher             attendance and their own classes (RLS returns only those)
  *  assistant           attendance for their teacher's classes; class prices are hidden from them, so no
  *                      Classes screen (they read the price-free class_directory / class_roster views)
+ *
+ * Door Mode (/door) needs the roster with prices and balances and collects money: door_snapshot returns data only
+ * to owner, accountant and front_desk, and door_check_in records payments only for them (ledger_insert policy).
  */
 export const CONSOLE_ROUTES = [
+  "/door",
   "/overview",
   "/students",
   "/classes",
@@ -29,7 +33,7 @@ export type ConsoleRoute = (typeof CONSOLE_ROUTES)[number];
 const ACCESS: Record<MembershipRole, readonly ConsoleRoute[]> = {
   owner: CONSOLE_ROUTES,
   accountant: CONSOLE_ROUTES.filter((r) => r !== "/members"),
-  front_desk: ["/students", "/classes", "/attendance", "/communications", "/settings"],
+  front_desk: ["/door", "/students", "/classes", "/attendance", "/communications", "/settings"],
   assistant: ["/attendance", "/settings"],
   teacher: ["/attendance", "/classes", "/settings"],
 };
@@ -49,7 +53,7 @@ export const homeFor = (role: MembershipRole): ConsoleRoute =>
   role === "owner" || role === "accountant"
     ? "/overview"
     : role === "front_desk"
-      ? "/students"
+      ? "/door"
       : "/attendance";
 
 /** Owners manage staff, invitations and devices. Teachers may invite their own assistant. */

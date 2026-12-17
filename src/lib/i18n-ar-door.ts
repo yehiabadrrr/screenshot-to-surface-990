@@ -1,0 +1,137 @@
+/** Arabic strings for step 6: Door Mode, quick enroll, shift close and possible duplicates. Egyptian Arabic. */
+export const arDoor: Record<string, string> = {
+  // Screen
+  Door: "الباب",
+  "Check in and collect as students arrive": "سجّل الحضور واستلم الفلوس أول ما الطلبة يوصلوا",
+  "Check students in and collect as they arrive, online or offline.":
+    "سجّل حضور الطلبة واستلم منهم أول ما يوصلوا، بنت أو من غير نت.",
+  Loading: "بيحمّل",
+  "Could not load today's sessions.": "مقدرناش نحمّل حصص النهارده.",
+  "Check the connection and try again.": "اتأكد من النت وجرّب تاني.",
+  "Sessions now": "الحصص دلوقتي",
+  Session: "الحصة",
+  "No session today": "مفيش حصص النهارده",
+  "Sessions come from each class's weekly schedule.": "الحصص بتيجي من جدول كل مجموعة الأسبوعي.",
+  "Scan a card": "امسح الكارت",
+  "Quick enroll": "تسجيل سريع",
+  "Close shift": "اقفل الوردية",
+  present: "حاضر",
+  collected: "اتحصّل",
+  "starts at {time}": "تبدأ الساعة {time}",
+  "Code, last digits of a phone, or name": "الكود، آخر أرقام الموبايل، أو الاسم",
+  "Find a student": "دوّر على طالب",
+  "No connection. Check-ins are kept on this device.": "مفيش نت. الحضور بيتحفظ على الجهاز ده.",
+  "{n} not synced yet": "{n} لسه متبعتوش",
+  "Balances may be out of date": "الأرصدة ممكن تكون قديمة",
+  "No student found": "مفيش طالب بالبيانات دي",
+  Results: "النتايج",
+  "Not in this group": "مش في المجموعة دي",
+
+  // Card
+  "Collected today: {amount}": "اتحصّل النهارده: {amount}",
+  "Paid · can go in": "دافع · يدخل",
+  "Due today: {amount}": "مطلوب النهارده: {amount}",
+  "Overdue: {n} sessions · {amount}": "متأخر: {n} حصص · {amount}",
+  "Overdue: {n} months · {amount}": "متأخر: {n} شهور · {amount}",
+  "Overdue: {n} payments · {amount}": "متأخر: {n} دفعات · {amount}",
+  "Not in this group · make-up from {class}": "مش في المجموعة دي · تعويض من {class}",
+  "Not enrolled in any class": "مش مشترك في أي مجموعة",
+  Clear: "امسح",
+  "Already checked in": "اتسجل حضوره",
+  "Due: {amount}": "المطلوب: {amount}",
+  "Credit: {amount}": "رصيد ليه: {amount}",
+  "Receipt #{n}": "إيصال رقم {n}",
+  "Receipt number after syncing": "رقم الإيصال بعد المزامنة",
+  "possible duplicate": "ممكن يكون متكرر",
+  "Open the student's page to enroll": "افتح صفحة الطالب عشان تسجله",
+  "Amount (EGP)": "المبلغ (ج.م)",
+  "Different amount": "مبلغ تاني",
+  "Reference (optional)": "رقم العملية (اختياري)",
+  "Collect {amount}": "استلم {amount}",
+  "Collect {amount} · check in": "استلم {amount} · وسجّل حضور",
+  "Make-up without paying": "تعويض من غير دفع",
+  "Check in without paying": "حضور من غير دفع",
+  "Check in as make-up": "سجّل حضور تعويض",
+  "Check in": "سجّل حضور",
+  "Collect more": "استلم كمان",
+  "Collect a payment": "استلم فلوس",
+
+  // After an action
+  "checked in": "اتسجل حضوره",
+  "not synced yet": "لسه متبعتش",
+  Undo: "تراجع",
+  "Undone: {name}": "اتلغى: {name}",
+  "Receipt #{n} — {center}": "إيصال رقم {n} — {center}",
+  "Amount: {amount} · {method}": "المبلغ: {amount} · {method}",
+  "Already collected on another device: receipt #{n} by {by}. Nothing new was recorded.":
+    "اتحصّل على جهاز تاني: إيصال رقم {n} مع {by}. متسجلش حاجة جديدة.",
+  "Another device collected too. Both payments are kept for the owner to review.":
+    "جهاز تاني حصّل برضه. الدفعتين متسجلين وصاحب السنتر هيراجعهم.",
+  "WhatsApp receipt": "الإيصال على واتساب",
+  "Could not check in.": "مقدرناش نسجل الحضور.",
+  "Could not undo.": "مقدرناش نلغي.",
+
+  // Camera
+  "Point the camera at the QR code on the student's card.":
+    "وجّه الكاميرا على كود QR اللي على كارت الطالب.",
+  "Allow the camera to scan, or type the code.": "اسمح بالكاميرا عشان تمسح، أو اكتب الكود.",
+
+  // Quick enroll
+  "The student, the class and the opening charge, in one step.":
+    "الطالب والمجموعة وأول مطالبة، في خطوة واحدة.",
+  "Student phone": "موبايل الطالب",
+  "Parent phone": "موبايل ولي الأمر",
+  "Choose a class": "اختار مجموعة",
+  "Save and make the card": "احفظ واعمل الكارت",
+  "{name} is enrolled. Code:": "{name} اتسجل. الكود:",
+  "Student card with QR code": "كارت الطالب بكود QR",
+  "Share card": "ابعت الكارت",
+  "WhatsApp welcome": "رسالة ترحيب على واتساب",
+  "Check in now": "سجّل حضوره دلوقتي",
+  "No connection. Add the student later.": "مفيش نت. ضيف الطالب بعدين.",
+  "Could not add the student.": "مقدرناش نضيف الطالب.",
+  "Welcome to {center}! {name} is enrolled in {class}. Student code: {code}. Show the card at the door.":
+    "أهلاً بيكم في {center}! {name} اتسجل في {class}. كود الطالب: {code}. اعرضوا الكارت على الباب.",
+
+  // Shift close
+  "Count the cash in the drawer by note.": "عِد الكاش اللي في الدرج ورقة ورقة.",
+  Expected: "المفروض",
+  Counted: "المعدود",
+  Difference: "الفرق",
+  "Note (optional)": "ملاحظة (اختياري)",
+  "Note (required: explain the difference)": "ملاحظة (لازم: اشرح الفرق)",
+  "Explain the difference in the note.": "اشرح الفرق في الملاحظة.",
+  "Close shift and send summary": "اقفل الوردية وابعت الملخص",
+  "Send to the owner on WhatsApp": "ابعت لصاحب السنتر على واتساب",
+  "{n} payments or check-ins are not synced yet. Close the shift once they are saved.":
+    "{n} دفعات أو حضور لسه متبعتوش. اقفل الوردية لما يتحفظوا.",
+  "You have no open shift. Nothing was collected yet.": "مفيش وردية مفتوحة. لسه متحصّلش حاجة.",
+  "Could not load your shift.": "مقدرناش نحمّل الوردية.",
+  "Could not close the shift.": "مقدرناش نقفل الوردية.",
+  "Shift closed — {center}": "اتقفلت الوردية — {center}",
+  "Expected cash: {amount}": "الكاش المفروض: {amount}",
+  "Counted: {amount}": "المعدود: {amount}",
+  "Difference: {amount}": "الفرق: {amount}",
+  "Payments: {n}": "عدد الدفعات: {n}",
+  "Note: {note}": "ملاحظة: {note}",
+
+  // Possible duplicates (Finance)
+  "Possible duplicate payments": "دفعات ممكن تكون متكررة",
+  "Collected offline while another device collected from the same student. Refund one with a correction, or mark it reviewed.":
+    "اتحصّلت من غير نت وجهاز تاني حصّل من نفس الطالب. رجّع واحدة بتصحيح، أو علّم إنها اتراجعت.",
+  "Mark reviewed": "اتراجعت",
+  "Open student": "افتح الطالب",
+  "Could not load possible duplicates.": "مقدرناش نحمّل الدفعات المتكررة.",
+  "Could not save the review.": "مقدرناش نحفظ المراجعة.",
+
+  // Database messages
+  "Amount must be zero or more": "المبلغ لازم يكون صفر أو أكتر",
+  "Choose how they paid": "اختار طريقة الدفع",
+  "Count whole notes of 200, 100, 50, 20, 10 and 5": "عِد ورق ٢٠٠ و١٠٠ و٥٠ و٢٠ و١٠ و٥ بس",
+  "Session not found": "الحصة مش موجودة",
+  "Shift not found": "الوردية مش موجودة",
+  "Switch in with your PIN first": "ادخل بالـ PIN بتاعك الأول",
+  "This shift is already closed": "الوردية دي اتقفلت قبل كده",
+  "Write a note for the difference": "اكتب ملاحظة عن الفرق",
+  "You do not have permission to add students": "مش مسموح لك تضيف طلبة",
+};

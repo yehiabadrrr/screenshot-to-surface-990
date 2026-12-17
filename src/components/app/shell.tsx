@@ -2,6 +2,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   LayoutDashboard,
+  ScanLine,
   Users,
   BookOpen,
   CalendarCheck,
@@ -68,6 +69,7 @@ import type { MembershipRole } from "@/lib/supabase/types";
 import { DeviceBadge, useDevice } from "./device-gate";
 
 const nav = [
+  { to: "/door", label: "Door", icon: ScanLine, group: "Daily operations" },
   { to: "/overview", label: "Overview", icon: LayoutDashboard, group: "Daily operations" },
   { to: "/students", label: "Students", icon: Users, group: "Daily operations" },
   { to: "/classes", label: "Classes", icon: BookOpen, group: "Daily operations" },
@@ -80,7 +82,8 @@ const nav = [
   { to: "/settings", label: "Settings", icon: Settings, group: "System" },
 ] as const;
 const groups = ["Daily operations", "Back office", "System"] as const;
-/** Phone bottom bar: the first four screens the role may open, in this order, then "More". */
+/** Phone bottom bar: the first four screens the role may open, in this order, then "More". Door Mode leads for the
+ * front desk (its home); owners and accountants reach it from the sidebar and "More". */
 const BOTTOM_ORDER = [
   "/overview",
   "/students",
@@ -90,7 +93,8 @@ const BOTTOM_ORDER = [
   "/communications",
 ];
 const bottomNavFor = (role: MembershipRole) =>
-  BOTTOM_ORDER.filter((to) => canOpen(role, to))
+  (role === "front_desk" ? ["/door", ...BOTTOM_ORDER] : BOTTOM_ORDER)
+    .filter((to) => canOpen(role, to))
     .slice(0, 4)
     .map((to) => nav.find((item) => item.to === to)!);
 
@@ -102,6 +106,11 @@ const pageMeta: { match: (p: string) => boolean; title: string; subtitle: string
     subtitle: "Enrollments, attendance and ledger",
   },
   { match: (p) => p === "/overview", title: "Overview", subtitle: "Your center at a glance" },
+  {
+    match: (p) => p === "/door",
+    title: "Door",
+    subtitle: "Check in and collect as students arrive",
+  },
   {
     match: (p) => p === "/students",
     title: "Students",

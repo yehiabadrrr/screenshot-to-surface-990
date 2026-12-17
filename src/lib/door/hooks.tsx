@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCenter } from "@/lib/center-context";
+import { useDevice } from "@/components/app/device-gate";
 import { useLedger } from "@/lib/ledger-store";
 import { cairoToday } from "@/lib/business-date";
 import { balancesAsOf, packageRemaining, type Method } from "@/lib/money-engine";
@@ -84,7 +85,11 @@ export type DoorState = ReturnType<typeof useRemoteDoor> | ReturnType<typeof use
 
 /** Real centers. (The page picks this or useLocalDoor by component, so hooks never change order.) */
 export function useRemoteDoor() {
-  const { center, user } = useCenter();
+  const { center, user: account } = useCenter();
+  // On a shared front-desk device the outbox belongs to the person switched in: their queued payments are sent
+  // (and land in their shift) only while they are the one switched in.
+  const device = useDevice();
+  const user = device ? { id: device.person.user_id, name: device.person.name } : account;
   const qc = useQueryClient();
   const today = cairoToday();
   const cached = useMemo(() => loadSnapshot(center.id, today), [center.id, today]);

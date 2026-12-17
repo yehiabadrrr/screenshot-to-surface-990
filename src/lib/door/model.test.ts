@@ -151,6 +151,10 @@ describe("door model", () => {
     expect(counterFor(b, P)).toEqual({ present: 2, expected: 2, collected: 10000 });
     expect(b.balances.get("s1")).toBe(-10000);
     expect(cardFor(b, P, "s1").collected[0]?.receipt_no).toBe(7);
+    // Per session: never "paid" before approval, but "Collect more" knows today's session is covered.
+    expect(cardFor(b, P, "s1")).toMatchObject({ status: { kind: "due" }, collectMore: 0 });
+    const half = applyCheckIn(m, P, "s1", pay("k2", 5000));
+    expect(cardFor(half, P, "s1").collectMore).toBe(5000);
     expect(m.marks.has(`${P}|s1`)).toBe(false); // the old model is untouched
   });
   it("undo removes the payment and the mark this check-in made", () => {

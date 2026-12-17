@@ -1,5 +1,6 @@
 import { poundsText } from "@/lib/money";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { PossibleDuplicates } from "@/components/door/possible-duplicates";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   Plus,
@@ -144,6 +145,7 @@ function FinancePage() {
 
   return (
     <div className="mx-auto max-w-[90rem]">
+      <PossibleDuplicates />
       <PageHeader
         subtitle={
           <>
