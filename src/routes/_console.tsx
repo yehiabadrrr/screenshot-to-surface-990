@@ -33,6 +33,7 @@ import { useCatalogActions, useCatalogRows } from "@/lib/catalog/queries";
 import { buildCatalog } from "@/lib/catalog/model";
 import { useI18n } from "@/lib/i18n";
 import { useInstallmentCatchUp } from "@/lib/setup/queries";
+import { clearDoorCaches } from "@/lib/door/cache";
 
 /**
  * Protected console. Rendered only in the browser (ssr: false) so the guard can read the Supabase session
@@ -124,7 +125,7 @@ function SignedInConsole() {
         retry={() => void centers.refetch()}
       />
     );
-  if (!centers.data.length) return <Navigate to={isDevice ? "/device" : "/onboarding"} />;
+  if (!centers.data.length) return <NoCenter device={isDevice} />;
   const device = isDevice ? centers.data[0]! : undefined;
   if (device?.device)
     // A shared front-desk device: nothing opens until someone switches in with their PIN, and that person
@@ -161,6 +162,12 @@ function CenterEffects() {
   }, [center.id, center.default_lang]);
   useInstallmentCatchUp();
   return null;
+}
+
+/** No center (left, deactivated, or a device that was unpaired): drop Door Mode's cached roster, then move on. */
+function NoCenter({ device }: { device: boolean }) {
+  useEffect(() => clearDoorCaches(), []);
+  return <Navigate to={device ? "/device" : "/onboarding"} />;
 }
 
 /** Screens follow the role (src/lib/access.ts, mirroring RLS): anything else goes to the role's home. */

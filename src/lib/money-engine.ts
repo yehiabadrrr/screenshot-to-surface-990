@@ -479,6 +479,96 @@ export function dueInstallments(
   return termSchedule(rule, startedOn).filter((x) => x.due <= today && !done.has(x.no));
 }
 
+/* ---------- Door Mode: what the student owes at the door (src/routes/_console.door.tsx) ---------- */
+
+export type DoorStatusKind = "paid" | "due" | "overdue" | "makeup" | "not_enrolled";
+export interface DoorStatusInput {
+  /** The rule the session bills by: the class's (or the student's own enrollment's, for a make-up). */
+  rule: BillingRule | null;
+  /** Current balance in piastres: positive owes, negative is prepaid credit. */
+  balance: number;
+  /** Prepaid sessions left in this class (packages). */
+  packageLeft: number;
+  /** Enrolled in the session's class (false: a make-up against their own class, or not enrolled anywhere). */
+  enrolledHere: boolean;
+}
+export interface DoorStatus {
+  kind: DoorStatusKind;
+  /** What attending today adds (per session: the rate; a used-up package: the per-session price). */
+  today: number;
+  /** Owed from before today. */
+  owedBefore: number;
+  /** Prepaid credit, shown beside the suggestion. */
+  credit: number;
+  /** The amount the card pre-fills. */
+  suggested: number;
+  /** Overdue: how many sessions, months or installments the arrears cover. */
+  periods?: number | undefined;
+}
+
+/** The amount one billing period is worth for a rule (used to tell "due" from "overdue"). */
+function periodAmount(rule: BillingRule) {
+  switch (rule.kind) {
+    case "per_session":
+      return rule.rate;
+    case "monthly":
+      return rule.fee;
+    case "package":
+      return rule.price;
+    case "term":
+      return termInstallmentPiastres(rule.price, rule.installments, 1);
+  }
+}
+
+/**
+ * The card at the door. Per session never shows paid: the session is charged when it is approved, so until then the
+ * card suggests the session price (plus any arrears), and prepaid credit is shown beside it, not netted.
+ * Monthly and term fees are already invoiced, so attending adds nothing today; a package adds the per-session price
+ * only when it is used up.
+ */
+export function doorStatus(i: DoorStatusInput): DoorStatus {
+  if (!i.rule) return { kind: "not_enrolled", today: 0, owedBefore: 0, credit: 0, suggested: 0 };
+  const rule = i.rule;
+  const owedBefore = Math.max(i.balance, 0);
+  const credit = Math.max(-i.balance, 0);
+  const today =
+    rule.kind === "per_session"
+      ? rule.rate
+      : rule.kind === "package" && i.packageLeft <= 0
+        ? packageSessionPiastres(rule.price, rule.sessions, 0)
+        : 0;
+  const period = periodAmount(rule);
+  const periods = (amount: number) => (period > 0 ? Math.ceil(amount / period) : undefined);
+  let out: DoorStatus;
+  if (rule.kind === "per_session") {
+    out =
+      owedBefore > 0
+        ? {
+            kind: "overdue",
+            today,
+            owedBefore,
+            credit,
+            suggested: owedBefore + today,
+            periods: periods(owedBefore),
+          }
+        : { kind: "due", today, owedBefore, credit, suggested: today };
+  } else {
+    const net = i.balance + today;
+    if (net <= 0) out = { kind: "paid", today, owedBefore, credit, suggested: 0 };
+    else if (owedBefore <= period) out = { kind: "due", today, owedBefore, credit, suggested: net };
+    else
+      out = {
+        kind: "overdue",
+        today,
+        owedBefore,
+        credit,
+        suggested: net,
+        periods: periods(owedBefore),
+      };
+  }
+  return i.enrolledHere || out.kind === "paid" ? out : { ...out, kind: "makeup" };
+}
+
 export const sessionIdFor = (classId: string, date: string) => `SES-${classId}-${date}`;
 
 const live = (entries: LedgerEntry[]) => {

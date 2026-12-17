@@ -11,7 +11,7 @@
  *
  * Run: npm run test:rls-live. Setup: supabase/README.md → "Live RLS suite".
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadEnv } from "vite";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database, MembershipRole, StaffRole } from "@/lib/supabase/types";
@@ -920,6 +920,255 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
     expect(lines.rows.find((r) => r.id === p1.id)?.created_by_name).toBe(label("owner", "A"));
     expect(lines.rows.find((r) => r.id === p2.id)?.created_by_name).toBe(label("accountant", "A"));
   }, 120_000);
+
+  describe("Door Mode (step 6)", () => {
+    type Rpc = (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => PromiseLike<{
+      data: unknown;
+      error: { message: string; code?: string } | null;
+    }>;
+    const rpc = (p: Person) => (p.client.rpc as unknown as Rpc).bind(p.client);
+    /** Tables the hand-written Database type does not list (ledger, attendance): read untyped. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const untyped = (p: Person) => p.client as unknown as SupabaseClient<any, "public", any>;
+    type Result = {
+      session_id: string;
+      attendance_id: string;
+      payment: { id: string; receipt_no: number; possible_duplicate_of: string | null } | null;
+      already: { id: string } | null;
+      replayed: boolean;
+    };
+    let doorClass = "";
+    let today = "";
+    /** A fresh student per run in the door class (per session, so enrolling posts nothing). */
+    const freshStudent = async (n: number) => {
+      const db = A.people.owner.client;
+      const id = must(
+        await db
+          .from("students")
+          .insert({
+            center_id: A.centerId,
+            branch_id: A.branchId,
+            name: `RLS Door probe ${Date.now()}-${n}`,
+            phone: "01000000009",
+            grade: "Adult",
+          })
+          .select("id")
+          .single(),
+        "door probe",
+      ).id;
+      must(
+        await db
+          .from("enrollments")
+          .insert({ center_id: A.centerId, student_id: id, class_id: doorClass })
+          .select("id")
+          .single(),
+        "door enrollment",
+      );
+      return id;
+    };
+    const checkIn = async (
+      p: Person,
+      student: string,
+      key: string,
+      over: Record<string, unknown> = {},
+    ) => {
+      const r = await rpc(p)("door_check_in", {
+        p_id: key,
+        p_center: A.centerId,
+        p_class: doorClass,
+        p_date: today,
+        p_student: student,
+        p_amount_piastres: 10000,
+        p_method: "cash",
+        ...over,
+      });
+      if (r.error) throw new Error(`door_check_in: ${r.error.message}`);
+      return r.data as Result;
+    };
+    const doorPayments = async (student: string) =>
+      must(
+        await untyped(A.people.owner)
+          .from("ledger_entries")
+          .select("id, receipt_no, possible_duplicate_of")
+          .eq("student_id", student)
+          .eq("type", "payment"),
+        "door payments",
+      );
+    const attendanceRows = async (session: string, student: string) =>
+      must(
+        await untyped(A.people.owner)
+          .from("attendance")
+          .select("id")
+          .eq("session_id", session)
+          .eq("student_id", student),
+        "attendance",
+      );
+
+    /** door_check_in opens a shift for the front desk; close it so other tests can open their own. */
+    const closeDeskShift = async () => {
+      const desk = rpc(A.people.front_desk);
+      const open = await desk("my_open_shift", { p_center: A.centerId });
+      if (open.error) throw new Error(`my_open_shift: ${open.error.message}`);
+      if (!open.data) return;
+      const closed = await desk("close_my_shift", {
+        p_shift: open.data,
+        p_counts: {},
+        p_note: "Live RLS suite",
+      });
+      if (closed.error) throw new Error(`close_my_shift: ${closed.error.message}`);
+    };
+
+    beforeAll(async () => {
+      const db = A.people.owner.client;
+      today = must(await db.rpc("cairo_today"), "cairo_today") as string;
+      // Another teacher's class: teacher A and their assistant must keep seeing exactly one class.
+      const otherTeacher = must(
+        await db
+          .from("teachers")
+          .select("id")
+          .eq("center_id", A.centerId)
+          .eq("name", "RLS Other teacher A")
+          .single(),
+        "other teacher",
+      ).id;
+      doorClass = await ensureRow(
+        () =>
+          db
+            .from("classes")
+            .select("id")
+            .eq("center_id", A.centerId)
+            .eq("name", "RLS Door class A")
+            .maybeSingle(),
+        () =>
+          db
+            .from("classes")
+            .insert({
+              center_id: A.centerId,
+              branch_id: A.branchId,
+              teacher_id: otherTeacher,
+              name: "RLS Door class A",
+              rule_kind: "per_session",
+              session_rate_piastres: 10000,
+              charge_no_show: false,
+            })
+            .select("id")
+            .single(),
+        "door class",
+      );
+      must(
+        await db
+          .from("classes")
+          .update({ teacher_id: otherTeacher })
+          .eq("id", doorClass)
+          .select("id")
+          .single(),
+        "door class teacher",
+      );
+      // Sessions record who taught them, and a teacher sees every class they taught: hand any door session
+      // (always draft) to the other teacher too.
+      const moved = await untyped(A.people.owner)
+        .from("sessions")
+        .update({ teacher_id: otherTeacher })
+        .eq("class_id", doorClass)
+        .neq("teacher_id", otherTeacher);
+      if (moved.error) throw new Error(`door sessions: ${moved.error.message}`);
+      await closeDeskShift();
+    }, 60_000);
+    afterAll(closeDeskShift, 60_000);
+
+    it("two devices check in and collect from the same student at once: one attendance row, one payment", async () => {
+      const student = await freshStudent(1);
+      const [desk, owner] = await Promise.all([
+        checkIn(A.people.front_desk, student, crypto.randomUUID()),
+        checkIn(A.people.owner, student, crypto.randomUUID()),
+      ]);
+      const paid = [desk, owner].filter((r) => r.payment);
+      expect(paid).toHaveLength(1);
+      // The second device gets the first device's payment instead of recording its own.
+      const other = desk.payment ? owner : desk;
+      expect(other.already?.id).toBe(paid[0]!.payment!.id);
+      expect(await attendanceRows(desk.session_id, student)).toHaveLength(1);
+      expect(await doorPayments(student)).toHaveLength(1);
+    }, 60_000);
+
+    it("an offline queue replayed twice records each payment once; a payment collected meanwhile elsewhere is kept and flagged", async () => {
+      const student = await freshStudent(2);
+      const k1 = crypto.randomUUID();
+      const first = await checkIn(A.people.front_desk, student, k1, { p_offline: true });
+      // The same queue sent again, then twice at once (a reload racing the reconnect).
+      const again = await checkIn(A.people.front_desk, student, k1, { p_offline: true });
+      const racing = await Promise.all([
+        checkIn(A.people.front_desk, student, k1, { p_offline: true }),
+        checkIn(A.people.front_desk, student, k1, { p_offline: true }),
+      ]);
+      expect(first.replayed).toBe(false);
+      for (const r of [again, ...racing]) {
+        expect(r.replayed).toBe(true);
+        expect(r.payment?.id).toBe(k1);
+      }
+      expect(await doorPayments(student)).toHaveLength(1);
+      expect(await attendanceRows(first.session_id, student)).toHaveLength(1);
+
+      // Owner's change 1: the accountant collected offline from the same student; replayed, both payments stay.
+      const k2 = crypto.randomUUID();
+      const late = await checkIn(A.people.accountant, student, k2, { p_offline: true });
+      await checkIn(A.people.accountant, student, k2, { p_offline: true });
+      expect(late.payment?.possible_duplicate_of).toBe(k1);
+      const both = await doorPayments(student);
+      expect(both.map((p) => p.id).sort()).toEqual([k1, k2].sort());
+    }, 60_000);
+
+    it("the first two check-ins of a shift at once (one person, two devices) both go into one new shift", async () => {
+      await closeDeskShift();
+      const [s1, s2] = await Promise.all([freshStudent(31), freshStudent(32)]);
+      const [r1, r2] = await Promise.all([
+        checkIn(A.people.front_desk, s1, crypto.randomUUID()),
+        checkIn(A.people.front_desk, s2, crypto.randomUUID()),
+      ]);
+      expect(r1.payment).not.toBeNull();
+      expect(r2.payment).not.toBeNull();
+      const shifts = must(
+        await untyped(A.people.owner)
+          .from("ledger_entries")
+          .select("shift_id")
+          .in("id", [r1.payment!.id, r2.payment!.id]),
+        "door shifts",
+      ) as { shift_id: string | null }[];
+      expect(shifts.every((x) => x.shift_id)).toBe(true);
+      expect(new Set(shifts.map((x) => x.shift_id)).size).toBe(1);
+    }, 60_000);
+
+    it("receipt numbers never repeat, even when several devices collect at the same moment", async () => {
+      const students = await Promise.all([3, 4, 5].map((n) => freshStudent(n)));
+      const people = [A.people.front_desk, A.people.owner, A.people.accountant];
+      const results = await Promise.all(
+        students.flatMap((s, i) =>
+          people.map((p) =>
+            checkIn(p, s, crypto.randomUUID(), {
+              // "Collect more" on every device, so each call records its own payment.
+              p_additional: true,
+              p_amount_piastres: 1000 * (i + 1),
+            }),
+          ),
+        ),
+      );
+      const mine = results.map((r) => r.payment?.receipt_no).filter((n): n is number => !!n);
+      expect(mine).toHaveLength(9);
+      expect(new Set(mine).size).toBe(9);
+      const all = must(
+        await untyped(A.people.owner)
+          .from("ledger_entries")
+          .select("receipt_no")
+          .eq("center_id", A.centerId)
+          .not("receipt_no", "is", null),
+        "receipts",
+      ).map((r) => r.receipt_no as number);
+      expect(new Set(all).size).toBe(all.length);
+    }, 60_000);
+  });
 
   it("an anonymous client reads no tenant data", async () => {
     const anon = newClient();

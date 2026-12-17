@@ -5,6 +5,7 @@ export type Lang = "en" | "ar";
 import { arExtra } from "./i18n-ar";
 import { arUi } from "./i18n-ar-ui";
 import { arSetup } from "./i18n-ar-setup";
+import { arDoor } from "./i18n-ar-door";
 
 const arBase: Record<string, string> = {
   Overview: "نظرة عامة",
@@ -83,7 +84,7 @@ const arBase: Record<string, string> = {
   "Send on WhatsApp": "إرسال عبر واتساب",
 };
 
-const ar: Record<string, string> = { ...arBase, ...arExtra, ...arUi, ...arSetup };
+const ar: Record<string, string> = { ...arBase, ...arExtra, ...arUi, ...arSetup, ...arDoor };
 
 const Ctx = createContext<{
   lang: Lang;

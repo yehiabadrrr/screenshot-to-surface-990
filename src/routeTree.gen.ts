@@ -22,6 +22,7 @@ import { Route as SignupRouteImport } from './routes/signup'
 import { Route as ConsoleAttendanceRouteImport } from './routes/_console.attendance'
 import { Route as ConsoleClassesRouteImport } from './routes/_console.classes'
 import { Route as ConsoleCommunicationsRouteImport } from './routes/_console.communications'
+import { Route as ConsoleDoorRouteImport } from './routes/_console.door'
 import { Route as ConsoleFinanceRouteImport } from './routes/_console.finance'
 import { Route as ConsoleMembersRouteImport } from './routes/_console.members'
 import { Route as ConsoleOverviewRouteImport } from './routes/_console.overview'
@@ -96,6 +97,11 @@ const ConsoleCommunicationsRoute = ConsoleCommunicationsRouteImport.update({
   path: '/communications',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsoleDoorRoute = ConsoleDoorRouteImport.update({
+  id: '/door',
+  path: '/door',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleFinanceRoute = ConsoleFinanceRouteImport.update({
   id: '/finance',
   path: '/finance',
@@ -155,6 +161,7 @@ export interface FileRoutesByFullPath {
   '/attendance': typeof ConsoleAttendanceRoute
   '/classes': typeof ConsoleClassesRoute
   '/communications': typeof ConsoleCommunicationsRoute
+  '/door': typeof ConsoleDoorRoute
   '/finance': typeof ConsoleFinanceRoute
   '/members': typeof ConsoleMembersRoute
   '/overview': typeof ConsoleOverviewRoute
@@ -178,6 +185,7 @@ export interface FileRoutesByTo {
   '/attendance': typeof ConsoleAttendanceRoute
   '/classes': typeof ConsoleClassesRoute
   '/communications': typeof ConsoleCommunicationsRoute
+  '/door': typeof ConsoleDoorRoute
   '/finance': typeof ConsoleFinanceRoute
   '/members': typeof ConsoleMembersRoute
   '/overview': typeof ConsoleOverviewRoute
@@ -203,6 +211,7 @@ export interface FileRoutesById {
   '/_console/attendance': typeof ConsoleAttendanceRoute
   '/_console/classes': typeof ConsoleClassesRoute
   '/_console/communications': typeof ConsoleCommunicationsRoute
+  '/_console/door': typeof ConsoleDoorRoute
   '/_console/finance': typeof ConsoleFinanceRoute
   '/_console/members': typeof ConsoleMembersRoute
   '/_console/overview': typeof ConsoleOverviewRoute
@@ -228,6 +237,7 @@ export interface FileRouteTypes {
     | '/attendance'
     | '/classes'
     | '/communications'
+    | '/door'
     | '/finance'
     | '/members'
     | '/overview'
@@ -251,6 +261,7 @@ export interface FileRouteTypes {
     | '/attendance'
     | '/classes'
     | '/communications'
+    | '/door'
     | '/finance'
     | '/members'
     | '/overview'
@@ -275,6 +286,7 @@ export interface FileRouteTypes {
     | '/_console/attendance'
     | '/_console/classes'
     | '/_console/communications'
+    | '/_console/door'
     | '/_console/finance'
     | '/_console/members'
     | '/_console/overview'
@@ -393,6 +405,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleCommunicationsRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/_console/door': {
+      id: '/_console/door'
+      path: '/door'
+      fullPath: '/door'
+      preLoaderRoute: typeof ConsoleDoorRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/_console/finance': {
       id: '/_console/finance'
       path: '/finance'
@@ -463,6 +482,7 @@ interface ConsoleRouteChildren {
   ConsoleAttendanceRoute: typeof ConsoleAttendanceRoute
   ConsoleClassesRoute: typeof ConsoleClassesRoute
   ConsoleCommunicationsRoute: typeof ConsoleCommunicationsRoute
+  ConsoleDoorRoute: typeof ConsoleDoorRoute
   ConsoleFinanceRoute: typeof ConsoleFinanceRoute
   ConsoleMembersRoute: typeof ConsoleMembersRoute
   ConsoleOverviewRoute: typeof ConsoleOverviewRoute
@@ -477,6 +497,7 @@ const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleAttendanceRoute: ConsoleAttendanceRoute,
   ConsoleClassesRoute: ConsoleClassesRoute,
   ConsoleCommunicationsRoute: ConsoleCommunicationsRoute,
+  ConsoleDoorRoute: ConsoleDoorRoute,
   ConsoleFinanceRoute: ConsoleFinanceRoute,
   ConsoleMembersRoute: ConsoleMembersRoute,
   ConsoleOverviewRoute: ConsoleOverviewRoute,

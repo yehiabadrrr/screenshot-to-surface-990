@@ -18,6 +18,13 @@ describe("console access by role", () => {
     for (const r of ["/overview", "/finance", "/teachers", "/reports"])
       expect(canOpen("front_desk", r)).toBe(false);
   });
+  it("Door Mode: owner, accountant and front desk; it is the front desk's home", () => {
+    for (const role of ["owner", "accountant", "front_desk"] as const)
+      expect(canOpen(role, "/door")).toBe(true);
+    for (const role of ["teacher", "assistant"] as const)
+      expect(canOpen(role, "/door")).toBe(false);
+    expect(homeFor("front_desk")).toBe("/door");
+  });
   it("teachers: attendance and their classes; assistants: attendance only (no prices)", () => {
     expect(canOpen("teacher", "/classes")).toBe(true);
     expect(canOpen("assistant", "/classes")).toBe(false);
