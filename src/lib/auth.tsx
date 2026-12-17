@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { clearDoorCaches } from "@/lib/door/cache";
 import type { Session, User } from "@supabase/supabase-js";
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import { AUTH_CHANNEL, isSupabaseConfigured, type AuthChannel } from "@/lib/supabase/env";
@@ -40,6 +41,8 @@ const clearLocal = () => {
   } catch {
     /* storage may be unavailable */
   }
+  // Door Mode's cached roster never outlives the sign-in (the outbox of unsynced payments stays: it is cash taken).
+  clearDoorCaches();
 };
 
 /** Tracks the Supabase session in the browser. The server never relies on this; it verifies tokens itself. */
