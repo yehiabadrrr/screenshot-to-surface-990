@@ -1,12 +1,29 @@
-# Step 7: from attendance to teacher pay (plan, 19 December 2026; waiting for approval)
+# Step 7: from attendance to teacher pay (plan, 19 December 2026; approved as written with additions the same day)
 
 Branch `step-7-payouts`, from `main` at `1fb3550`. Goal: every month each teacher gets a statement the database
 computes (sessions, students present, collections, the payable under their rule, adjustments, what was paid). The
 owner or accountant approves it, which locks it, and records payouts. Teachers read their own statement on their phone.
 The owner gets a monthly report per branch that exports to Excel.
 
-Nothing below is built until you approve it. Decisions marked **(decide)** need your answer. Each one says what I
-recommend.
+## Approved additions (owner, 19 December 2026)
+
+Every decision below was approved with the recommended option. These additions override the sections below where
+they differ.
+
+1. **Approval shows the full statement as a preview before locking** (every line, the formula and the totals), and
+   locks only from there. A wrong approved month is corrected only by an adjustment, with a reason, in the next
+   month; the stored statement is never edited.
+2. **"Unassigned collections" on the owner report**: payments that could not be linked to a class (students in two
+   or more classes who paid without choosing one), net of their refunds and reversals, so they are visible.
+3. **An advance automatically reduces the teacher's next statement.** An advance is recorded without choosing a
+   month. The next statement approved for that teacher deducts the advances not yet deducted, up to its due amount.
+   Anything left over is deducted from the statement after that. Until approval, the open statement previews the
+   deduction. Reversing an advance that was already deducted adds it back on the next statement.
+4. **Pay rules are versions with an effective date.** Editing a rule adds a new version (no row is ever updated or
+   deleted, and two edits on the same day are two versions). A new version cannot start before the current month,
+   so past months never change. A teacher who left gets an end date (`teachers.left_on`, set when they are
+   deactivated and editable). Fixed monthly pay stops after the month of that date.
+5. **`fflate` is pinned** to an exact version (0.8.4).
 
 ## What exists today
 
