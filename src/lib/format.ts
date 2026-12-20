@@ -47,19 +47,22 @@ export function payFormula(
 ) {
   const total = formatMoney(f.base, lang);
   const n = (x: number) => formatNumber(x, lang);
+  // The formula reads left to right. A worded part ("224 حاضر") sits in a left-to-right isolate: otherwise its
+  // Arabic word turns the numbers after it into a right-to-left run and the line scrambles.
+  const part = (s: string) => `\u2066${s}\u2069`;
   switch (f.payKind) {
     case "percentage":
       return `${n(f.payPercent ?? 0)}% × ${formatAmount(f.collections)} = ${total}`;
     case "per_session":
-      return `${formatAmount(f.payAmount ?? 0)} × ${t("{n} sessions", { n: n(f.sessionsHeld) })} = ${total}`;
+      return `${formatAmount(f.payAmount ?? 0)} × ${part(t("{n} sessions", { n: n(f.sessionsHeld) }))} = ${total}`;
     case "per_present_student":
-      return `${formatAmount(f.payAmount ?? 0)} × ${t("{n} present", { n: n(f.presentStudents) })} = ${total}`;
+      return `${formatAmount(f.payAmount ?? 0)} × ${part(t("{n} present", { n: n(f.presentStudents) }))} = ${total}`;
     case "fixed_monthly":
-      return `${t("Fixed monthly")} = ${total}`;
+      return `${part(t("Fixed monthly"))} = ${total}`;
     case "room_rent":
-      return `${formatAmount(f.collections)} − ${formatAmount(f.payAmount ?? 0)} × ${t("{n} sessions", { n: n(f.sessionsHeld) })} = ${total}`;
+      return `${formatAmount(f.collections)} − ${formatAmount(f.payAmount ?? 0)} × ${part(t("{n} sessions", { n: n(f.sessionsHeld) }))} = ${total}`;
     default:
-      return `${t("No pay rule")} = ${total}`;
+      return `${part(t("No pay rule"))} = ${total}`;
   }
 }
 

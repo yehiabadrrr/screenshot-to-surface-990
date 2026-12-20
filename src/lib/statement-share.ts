@@ -4,7 +4,7 @@
  */
 import { formatMoney, payFormula } from "./format";
 import type { Lang } from "./i18n";
-import { monthLong, shortDateL } from "./l10n";
+import { isolate, monthLong, shortDateL } from "./l10n";
 import type { StatementView } from "./money/pay-rows";
 import { appMethod } from "./money/rows";
 
@@ -38,8 +38,8 @@ export function statementLines(v: StatementView, t: T, lang: Lang): [string, str
 export function statementWhatsAppText(v: StatementView, t: T, lang: Lang) {
   const f = v.figures;
   return [
-    `${t("Statement")} · ${v.teacher.name} · ${monthLong(v.month, lang)}`,
-    v.centerName,
+    `${t("Statement")} · ${isolate(v.teacher.name)} · ${monthLong(v.month, lang)}`,
+    isolate(v.centerName),
     `${t("Status")}: ${statusText(v, t)}`,
     `${t("{n} sessions", { n: f.sessionsHeld })} · ${t("{n} present", { n: f.presentStudents })}`,
     "",
@@ -72,16 +72,19 @@ export function statementPrintHtml(v: StatementView, t: T, lang: Lang) {
   th { font-weight: 600; background: #f5f5f5; } .num { font-variant-numeric: tabular-nums; }
   .total td { font-weight: 700; } @page { margin: 14mm; }
 </style></head><body>
-<h1>${esc(v.teacher.name)} · ${esc(monthLong(v.month, lang))}</h1>
-<div class="muted">${esc(v.centerName)} · ${esc(t("Status"))}: ${esc(statusText(v, t))}${
+<h1><bdi>${esc(v.teacher.name)}</bdi> · ${esc(monthLong(v.month, lang))}</h1>
+<div class="muted"><bdi>${esc(v.centerName)}</bdi> · ${esc(t("Status"))}: ${esc(statusText(v, t))}${
     v.approvedAt
-      ? ` · ${esc(t("Approved by {name} on {date}", { name: v.approvedByName ?? "", date: shortDateL(v.approvedAt, lang) }))}`
+      ? ` · ${esc(t("Approved by {name} on {date}", { name: isolate(v.approvedByName ?? ""), date: shortDateL(v.approvedAt, lang) }))}`
       : ""
   }</div>
 <table>${statementLines(v, t, lang)
     .map(
-      ([k, x]) =>
-        `<tr class="${k === t("Due") || k === t("Remaining") ? "total" : ""}"><td>${esc(k)}</td><td class="num">${esc(x)}</td></tr>`,
+      ([k, x], i) =>
+        // The first line is the formula: left to right as written, as on screen.
+        `<tr class="${k === t("Due") || k === t("Remaining") ? "total" : ""}"><td>${esc(k)}</td><td class="num">${
+          i === 0 ? `<bdi dir="ltr">${esc(x)}</bdi>` : esc(x)
+        }</td></tr>`,
     )
     .join("")}</table>
 ${section(

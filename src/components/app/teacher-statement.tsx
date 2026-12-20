@@ -41,7 +41,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney, payFormula } from "@/lib/format";
-import { fmtNum, monthLong, shortDateL } from "@/lib/l10n";
+import { fmtNum, isolate, monthLong, shortDateL } from "@/lib/l10n";
 import { parsePounds, poundsText } from "@/lib/money";
 import { METHODS, type Method } from "@/lib/money-engine";
 import { appMethod } from "@/lib/money/rows";
@@ -87,9 +87,12 @@ export function StatementFigures({ v }: { v: StatementView }) {
         <div className="text-meta font-medium text-muted-foreground">
           {payKindLabel(f.payKind, t)}
         </div>
-        <bdi dir="ltr" className="mt-0.5 block text-base font-medium num">
-          {payFormula(f, lang, t)}
-        </bdi>
+        {/* Left to right as written ("40% × 12,400 = 4,960 ج.م"), on the reading side of the card. */}
+        <div className="mt-0.5 text-base font-medium">
+          <bdi dir="ltr" className="num">
+            {payFormula(f, lang, t)}
+          </bdi>
+        </div>
         <div className="mt-1 text-meta text-muted-foreground">
           {t("{n} sessions", { n: fmtNum(f.sessionsHeld, lang) })} ·{" "}
           {t("{n} present", { n: fmtNum(f.presentStudents, lang) })} · {t("Collected")}{" "}
@@ -248,7 +251,7 @@ export function StatementDetails({
                     {s.substitute && (
                       <Pill tone="info">
                         {s.classTeacherName
-                          ? t("Substitute for {name}", { name: s.classTeacherName })
+                          ? t("Substitute for {name}", { name: isolate(s.classTeacherName) })
                           : t("Substitute")}
                       </Pill>
                     )}
@@ -507,18 +510,15 @@ export function ApproveDialog({
           <DialogTitle>
             {t("Approve {month} for {name}", {
               month: monthLong(v.month, lang),
-              name: v.teacher.name,
+              name: isolate(v.teacher.name),
             })}
           </DialogTitle>
-          {writes.local ? (
-            <DemoNote />
-          ) : (
-            <DialogDescription>
-              {t(
-                "Approving locks this month for this teacher. Later corrections become adjustments in the next month, with a reason; the approved statement is never edited.",
-              )}
-            </DialogDescription>
-          )}
+          <DialogDescription>
+            {t(
+              "Approving locks this month for this teacher. Later corrections become adjustments in the next month, with a reason; the approved statement is never edited.",
+            )}
+          </DialogDescription>
+          {writes.local && <DemoNote />}
         </DialogHeader>
         <div className="rounded-xl border p-3">
           <StatementFigures v={v} />
@@ -585,23 +585,20 @@ export function PayoutDialog({
         <DialogHeader>
           <DialogTitle>
             {advance
-              ? t("Advance to {name}", { name: v.teacher.name })
+              ? t("Advance to {name}", { name: isolate(v.teacher.name) })
               : t("Pay {name} for {month}", {
-                  name: v.teacher.name,
+                  name: isolate(v.teacher.name),
                   month: monthLong(v.month, lang),
                 })}
           </DialogTitle>
-          {writes.local ? (
-            <DemoNote />
-          ) : (
-            <DialogDescription>
-              {advance
-                ? t("An advance is deducted from the teacher's next statement automatically.")
-                : t("Remaining for this month: {amount}", {
-                    amount: formatMoney(v.figures.remaining, lang),
-                  })}
-            </DialogDescription>
-          )}
+          <DialogDescription>
+            {advance
+              ? t("An advance is deducted from the teacher's next statement automatically.")
+              : t("Remaining for this month: {amount}", {
+                  amount: formatMoney(v.figures.remaining, lang),
+                })}
+          </DialogDescription>
+          {writes.local && <DemoNote />}
         </DialogHeader>
         <form
           className="grid gap-4 sm:grid-cols-2"
@@ -738,17 +735,14 @@ export function AdjustDialog({ v, onClose }: { v: StatementView; onClose: () => 
         <DialogHeader>
           <DialogTitle>
             {t("Adjustment for {name} · {month}", {
-              name: v.teacher.name,
+              name: isolate(v.teacher.name),
               month: monthLong(v.month, lang),
             })}
           </DialogTitle>
-          {writes.local ? (
-            <DemoNote />
-          ) : (
-            <DialogDescription>
-              {t("Recorded in the ledger with its reason. A mistake is reversed, never edited.")}
-            </DialogDescription>
-          )}
+          <DialogDescription>
+            {t("Recorded in the ledger with its reason. A mistake is reversed, never edited.")}
+          </DialogDescription>
+          {writes.local && <DemoNote />}
         </DialogHeader>
         <form
           className="space-y-4"
@@ -856,15 +850,12 @@ export function ReverseDialog({
           <DialogTitle>
             {t("Reverse {what} {code}", { what: target.label, code: e.entryCode })}
           </DialogTitle>
-          {writes.local ? (
-            <DemoNote />
-          ) : (
-            <DialogDescription>
-              {t(
-                "Adds a reversal dated today with your reason. The original stays in the ledger; a closed month never changes.",
-              )}
-            </DialogDescription>
-          )}
+          <DialogDescription>
+            {t(
+              "Adds a reversal dated today with your reason. The original stays in the ledger; a closed month never changes.",
+            )}
+          </DialogDescription>
+          {writes.local && <DemoNote />}
         </DialogHeader>
         <div className="flex items-center justify-between rounded-lg bg-muted/60 px-3 py-2 text-sm">
           <span>

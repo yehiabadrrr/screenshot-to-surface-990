@@ -78,7 +78,7 @@ describe("payFormula (presentation of the database's figures)", () => {
         "en",
         t,
       ),
-    ).toBe("150 × 8 sessions = EGP 1,200");
+    ).toBe("150 × \u20668 sessions\u2069 = EGP 1,200");
     expect(
       payFormula(
         {
@@ -91,10 +91,10 @@ describe("payFormula (presentation of the database's figures)", () => {
         "en",
         t,
       ),
-    ).toBe("25.50 × 3 present = EGP 76.50");
+    ).toBe("25.50 × \u20663 present\u2069 = EGP 76.50");
     expect(
       payFormula({ ...base, payKind: "fixed_monthly", payAmount: 900000, base: 900000 }, "en", t),
-    ).toBe("Fixed monthly = EGP 9,000");
+    ).toBe("\u2066Fixed monthly\u2069 = EGP 9,000");
     expect(
       payFormula(
         {
@@ -108,7 +108,9 @@ describe("payFormula (presentation of the database's figures)", () => {
         "en",
         t,
       ),
-    ).toBe("2,000 − 300 × 8 sessions = −EGP 400");
-    expect(payFormula({ ...base, payKind: null, base: 0 }, "en", t)).toBe("No pay rule = EGP 0");
+    ).toBe("2,000 − 300 × \u20668 sessions\u2069 = −EGP 400");
+    expect(payFormula({ ...base, payKind: null, base: 0 }, "en", t)).toBe(
+      "\u2066No pay rule\u2069 = EGP 0",
+    );
   });
 });

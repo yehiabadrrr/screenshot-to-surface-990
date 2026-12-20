@@ -263,11 +263,11 @@ function OwnerReport() {
                 <div className={cn("mb-1.5 text-sm", r.rowKind === "total" && "font-semibold")}>
                   {reportRowName(r, t)}
                 </div>
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2">
                   {REPORT_COLUMNS.map(([label, k]) => (
-                    <div key={k} className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">{t(label)}</dt>
-                      <dd className="num">
+                    <div key={k} className="min-w-0">
+                      <dt className="truncate text-meta text-muted-foreground">{t(label)}</dt>
+                      <dd className="whitespace-nowrap text-sm font-medium num">
                         {k === "owingStudents" ? fmtNum(r[k], lang) : <Money value={r[k]} />}
                       </dd>
                     </div>
@@ -295,9 +295,9 @@ function OwnerReport() {
                     key={`${r.rowKind}-${r.branchId ?? ""}`}
                     className={cn(r.rowKind === "total" && "bg-muted/40 font-semibold")}
                   >
-                    <td className="px-5 py-2">{reportRowName(r, t)}</td>
+                    <td className="whitespace-nowrap px-5 py-2">{reportRowName(r, t)}</td>
                     {REPORT_COLUMNS.map(([, k]) => (
-                      <td key={k} className="px-3 py-2 text-end num">
+                      <td key={k} className="whitespace-nowrap px-3 py-2 text-end num">
                         {k === "owingStudents" ? fmtNum(r[k], lang) : <Money value={r[k]} />}
                       </td>
                     ))}

@@ -40,7 +40,7 @@ import { useCenter } from "@/lib/center-context";
 import { pageHead } from "@/lib/head";
 import { formatMoney } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { monthLong, shortDateL } from "@/lib/l10n";
+import { isolate, monthLong, shortDateL } from "@/lib/l10n";
 import { todayIso, useLedger } from "@/lib/ledger-store";
 import {
   addMonth,
@@ -104,6 +104,12 @@ function StatementPage() {
   }, [rows.data, today, month]);
   const statusOf = new Map((rows.data ?? []).map((r) => [r.month, r.status]));
   const go = (m: string) => void navigate({ search: { month: m }, replace: true });
+  // A write can change which month is the default (approving the month waiting for approval): keep the month on
+  // screen in the address before any dialog opens, so the page stays on it afterwards.
+  const openDialog = (d: NonNullable<DialogState>) => {
+    if (!search.month) go(month);
+    setDialog(d);
+  };
 
   if (!v) {
     if (st.isPending)
@@ -240,7 +246,7 @@ function StatementPage() {
             <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
             <span>
               {t("Approved by {name} on {date}.", {
-                name: v.approvedByName ?? "",
+                name: isolate(v.approvedByName ?? ""),
                 date: shortDateL(v.approvedAt ?? v.month, lang),
               })}{" "}
               {t("Locked: a correction becomes an adjustment in the next month, with a reason.")}
@@ -272,24 +278,24 @@ function StatementPage() {
         {canPay && (
           <div className="flex flex-wrap gap-2">
             {v.status === "open" && v.ended && !earlierWaiting && (
-              <Button onClick={() => setDialog({ kind: "approve" })}>
+              <Button onClick={() => openDialog({ kind: "approve" })}>
                 <CheckCircle2 />
                 {t("Review and approve")}
               </Button>
             )}
             {v.status === "approved" && f.remaining > 0 && (
-              <Button onClick={() => setDialog({ kind: "payout" })}>
+              <Button onClick={() => openDialog({ kind: "payout" })}>
                 <Wallet />
                 {t("Record payout")}
               </Button>
             )}
             {v.status === "open" && (
-              <Button variant="outline" onClick={() => setDialog({ kind: "adjust" })}>
+              <Button variant="outline" onClick={() => openDialog({ kind: "adjust" })}>
                 <Plus />
                 {t("Bonus or deduction")}
               </Button>
             )}
-            <Button variant="outline" onClick={() => setDialog({ kind: "advance" })}>
+            <Button variant="outline" onClick={() => openDialog({ kind: "advance" })}>
               <Wallet />
               {t("Advance")}
             </Button>
@@ -311,7 +317,7 @@ function StatementPage() {
         </Panel>
         <StatementDetails
           v={v}
-          onReverse={canPay ? (target) => setDialog({ kind: "reverse", target }) : undefined}
+          onReverse={canPay ? (target) => openDialog({ kind: "reverse", target }) : undefined}
         />
       </div>
 

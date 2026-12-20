@@ -23,7 +23,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCenter } from "@/lib/center-context";
 import { pageHead } from "@/lib/head";
 import { useI18n } from "@/lib/i18n";
-import { fmtNum, longDate, monthLong } from "@/lib/l10n";
+import { displayTime } from "@/lib/catalog/model";
+import { fmtNum, localTime, longDate, monthLong } from "@/lib/l10n";
 import { todayIso, useLedger } from "@/lib/ledger-store";
 import {
   monthOf,
@@ -136,7 +137,11 @@ function MePage() {
       <h2 className="mb-3 text-lg font-medium">
         <bdi>{w.teacher!.name}</bdi>
       </h2>
-      <Tabs value={tab} onValueChange={(x) => set({ tab: x === "pay" ? "pay" : "week" })}>
+      <Tabs
+        value={tab}
+        onValueChange={(x) => set({ tab: x === "pay" ? "pay" : "week" })}
+        dir={lang === "ar" ? "rtl" : "ltr"}
+      >
         <TabsList className="mb-4 grid w-full grid-cols-2">
           <TabsTrigger value="week" className="min-h-10">
             {t("My week")}
@@ -208,9 +213,9 @@ function MePage() {
                         className="flex flex-wrap items-center gap-2 py-2 text-sm"
                       >
                         <bdi className="min-w-0 flex-1 truncate">{s.className}</bdi>
-                        <bdi dir="ltr" className="text-muted-foreground num">
-                          {s.start}
-                        </bdi>
+                        <span className="text-muted-foreground num">
+                          {localTime(displayTime(s.start), lang)}
+                        </span>
                         {s.branchName && (
                           <span className="text-meta text-muted-foreground">{t(s.branchName)}</span>
                         )}
