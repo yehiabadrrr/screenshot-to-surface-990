@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactEgp, egp, formatMoney, formatNumber, formatPercent } from "./format";
+import { compactEgp, egp, formatMoney, formatNumber, formatPercent, payFormula } from "./format";
 import { parsePounds, poundsText } from "./money";
 
 // Money is integer piastres; these functions are the only place it becomes pounds.
@@ -49,5 +49,66 @@ describe("form input conversion", () => {
     expect(poundsText(125000)).toBe("1250");
     expect(poundsText(125050)).toBe("1250.50");
     expect(poundsText(7)).toBe("0.07");
+  });
+});
+
+describe("payFormula (presentation of the database's figures)", () => {
+  const t = (k: string, v?: Record<string, string | number>) =>
+    Object.entries(v ?? {}).reduce((s, [a, b]) => s.replace(`{${a}}`, String(b)), k);
+  const base = {
+    payAmount: null,
+    payPercent: null,
+    collections: 0,
+    sessionsHeld: 0,
+    presentStudents: 0,
+  };
+  it("shows the line from the spec", () => {
+    expect(
+      payFormula(
+        { ...base, payKind: "percentage", payPercent: 40, collections: 1240000, base: 496000 },
+        "ar",
+        t,
+      ),
+    ).toBe("40% × 12,400 = 4,960 ج.م");
+  });
+  it("shows each rule with piastres where there are any", () => {
+    expect(
+      payFormula(
+        { ...base, payKind: "per_session", payAmount: 15000, sessionsHeld: 8, base: 120000 },
+        "en",
+        t,
+      ),
+    ).toBe("150 × 8 sessions = EGP 1,200");
+    expect(
+      payFormula(
+        {
+          ...base,
+          payKind: "per_present_student",
+          payAmount: 2550,
+          presentStudents: 3,
+          base: 7650,
+        },
+        "en",
+        t,
+      ),
+    ).toBe("25.50 × 3 present = EGP 76.50");
+    expect(
+      payFormula({ ...base, payKind: "fixed_monthly", payAmount: 900000, base: 900000 }, "en", t),
+    ).toBe("Fixed monthly = EGP 9,000");
+    expect(
+      payFormula(
+        {
+          ...base,
+          payKind: "room_rent",
+          payAmount: 30000,
+          collections: 200000,
+          sessionsHeld: 8,
+          base: -40000,
+        },
+        "en",
+        t,
+      ),
+    ).toBe("2,000 − 300 × 8 sessions = −EGP 400");
+    expect(payFormula({ ...base, payKind: null, base: 0 }, "en", t)).toBe("No pay rule = EGP 0");
   });
 });

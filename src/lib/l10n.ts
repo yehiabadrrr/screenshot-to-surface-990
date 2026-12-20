@@ -98,6 +98,12 @@ export const monthShort = (ym: string, lang: Lang) =>
     month: "short",
     timeZone: "UTC",
   });
+/** A calendar month ("2026-11-01" or "2026-11") as "November 2026" / "نوفمبر 2026". */
+export const monthLong = (month: string, lang: Lang) =>
+  new Date(`${month.slice(0, 7)}-15T00:00:00Z`).toLocaleDateString(
+    lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB",
+    { month: "long", year: "numeric", timeZone: "UTC" },
+  );
 /** Compact axis label for a piastres value: 12k / ١٢ ألف (thousands of pounds). */
 export const kAxis = (v: number, lang: Lang) =>
   lang === "ar" ? `${fmtNum(Math.round(v / 100_000), lang)} ألف` : `${Math.round(v / 100_000)}k`;

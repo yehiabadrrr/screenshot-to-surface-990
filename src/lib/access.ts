@@ -8,7 +8,8 @@ import type { MembershipRole } from "@/lib/supabase/types";
  *  accountant          everything but members
  *  front_desk          Door Mode (home), students, classes, attendance, guardian messages; no overview or finance totals
  *                      (reports), no teachers or payouts. A shared front-desk device is always front_desk.
- *  teacher             attendance and their own classes (RLS returns only those)
+ *  teacher             their own week and statements (/me, home), attendance and their own classes (RLS returns only
+ *                      those); never another teacher's pay
  *  assistant           attendance for their teacher's classes; class prices are hidden from them, so no
  *                      Classes screen (they read the price-free class_directory / class_roster views)
  *
@@ -16,6 +17,7 @@ import type { MembershipRole } from "@/lib/supabase/types";
  * to owner, accountant and front_desk, and door_check_in records payments only for them (ledger_insert policy).
  */
 export const CONSOLE_ROUTES = [
+  "/me",
   "/door",
   "/overview",
   "/students",
@@ -31,11 +33,11 @@ export const CONSOLE_ROUTES = [
 export type ConsoleRoute = (typeof CONSOLE_ROUTES)[number];
 
 const ACCESS: Record<MembershipRole, readonly ConsoleRoute[]> = {
-  owner: CONSOLE_ROUTES,
-  accountant: CONSOLE_ROUTES.filter((r) => r !== "/members"),
+  owner: CONSOLE_ROUTES.filter((r) => r !== "/me"),
+  accountant: CONSOLE_ROUTES.filter((r) => r !== "/members" && r !== "/me"),
   front_desk: ["/door", "/students", "/classes", "/attendance", "/communications", "/settings"],
   assistant: ["/attendance", "/settings"],
-  teacher: ["/attendance", "/classes", "/settings"],
+  teacher: ["/me", "/attendance", "/classes", "/settings"],
 };
 
 /** The console section a path belongs to ("/students/S-1001" → "/students"), or null outside the console. */
@@ -48,13 +50,19 @@ export const canOpen = (role: MembershipRole, path: string) => {
   return route !== null && ACCESS[role].includes(route);
 };
 
+/** The demo shows a teacher's own page to anyone ("Viewing as" a sample teacher); nowhere else. */
+export const canOpenInDemo = (role: MembershipRole, path: string) =>
+  canOpen(role, path) || routeOf(path) === "/me";
+
 /** Where a role lands after sign-in, and when it opens a screen it may not see. */
 export const homeFor = (role: MembershipRole): ConsoleRoute =>
   role === "owner" || role === "accountant"
     ? "/overview"
     : role === "front_desk"
       ? "/door"
-      : "/attendance";
+      : role === "teacher"
+        ? "/me"
+        : "/attendance";
 
 /** Owners manage staff, invitations and devices. Teachers may invite their own assistant. */
 export const canManageStaff = (role: MembershipRole) => role === "owner";

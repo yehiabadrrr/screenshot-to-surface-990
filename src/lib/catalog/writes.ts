@@ -51,7 +51,8 @@ export async function writeTeacher(
     if (error || !row) fail("Could not save the teacher.", error);
     teacherId = row!.id;
   }
-  // Pay rules keep their history: a change starts a new rule today (or replaces today's).
+  // Pay rules are versions (migration 20261219120000): a change adds a version effective today, never an edit, so
+  // months already paid keep the rule they were paid under.
   const pay = {
     kind: PAY_RULE_KIND[data.model.type],
     amount_piastres: data.model.type === "percentage" ? null : data.model.amount,
@@ -64,6 +65,7 @@ export async function writeTeacher(
     .eq("teacher_id", teacherId!)
     .lte("effective_from", today)
     .order("effective_from", { ascending: false })
+    .order("version", { ascending: false })
     .limit(1);
   if (rulesErr) fail("The teacher was saved, but the pay rule could not be read.", rulesErr);
   const current = (rules ?? [])[0] as TeacherPayRuleRow | undefined;
@@ -73,15 +75,12 @@ export async function writeTeacher(
     Number(current.amount_piastres ?? -1) === Number(pay.amount_piastres ?? -1) &&
     Number(current.percent ?? -1) === Number(pay.percent ?? -1);
   if (!same) {
-    const { error: payErr } =
-      current?.effective_from === today
-        ? await db.from("teacher_pay_rules").update(pay).eq("id", current.id)
-        : await db.from("teacher_pay_rules").insert({
-            center_id: data.centerId,
-            teacher_id: teacherId!,
-            effective_from: today,
-            ...pay,
-          });
+    const { error: payErr } = await db.from("teacher_pay_rules").insert({
+      center_id: data.centerId,
+      teacher_id: teacherId!,
+      effective_from: today,
+      ...pay,
+    });
     if (payErr) fail("The teacher was saved, but the pay rule could not be saved.", payErr);
   }
   return teacherId!;

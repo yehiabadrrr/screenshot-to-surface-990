@@ -244,7 +244,10 @@ const MODEL = Object.fromEntries(Object.entries(PAY_RULE_KIND).map(([m, k]) => [
   PayModel
 >;
 
-/** Each teacher with the pay rule in force today (the latest effective on or before today). */
+/**
+ * Each teacher with the pay rule in force today: the latest version effective on or before today (two versions on
+ * the same day: the later one), as the database decides it (teacher_pay_live, migration 20261219120000).
+ */
 export function withCurrentPay(
   teachers: TeacherTableRow[],
   rules: TeacherPayRuleRow[],
@@ -253,7 +256,7 @@ export function withCurrentPay(
   return teachers.map((t) => {
     const rule = rules
       .filter((r) => r.teacher_id === t.id && r.effective_from <= today)
-      .sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0];
+      .sort((a, b) => b.effective_from.localeCompare(a.effective_from) || b.version - a.version)[0];
     return {
       ...t,
       pay_model: rule ? MODEL[rule.kind] : "percentage",

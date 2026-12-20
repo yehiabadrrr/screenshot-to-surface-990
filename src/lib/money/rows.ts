@@ -177,15 +177,22 @@ export function toFigures(r: FinanceSummaryRow): PeriodFigures {
 }
 
 /** public.teacher_payables_monthly */
+/** A row of teacher_payables_monthly (= teacher_pay_months, migration 20261219120000). */
 export type TeacherPayableRow = {
   teacher_id: string;
   month: string;
+  status: "open" | "approved";
   sessions_held: number;
   present_students: number;
   collections_piastres: number | string;
   pay_kind: string | null;
+  /** The month's own pay under the rule (before late changes and adjustments). */
   payable_piastres: number | string;
+  /** Calculated: payable + late changes + bonuses − deductions. */
+  due_piastres: number | string;
+  /** Advance deducted + payouts settling the month. */
   paid_piastres: number | string;
+  remaining_piastres: number | string;
   outstanding_piastres: number | string;
 };
 

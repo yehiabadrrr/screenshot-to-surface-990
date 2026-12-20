@@ -29,6 +29,7 @@ const teacher: TeacherRow = {
   pay_amount: null,
   pay_percent: 40,
   active: true,
+  left_on: null,
   created_at: stamp,
   updated_at: stamp,
 };
@@ -189,6 +190,7 @@ describe("withCurrentPay", () => {
       amount_piastres: amount,
       percent,
       effective_from: from,
+      version: 1,
       created_at: stamp,
     }) satisfies TeacherPayRuleRow;
   const { pay_model: _m, pay_amount: _a, pay_percent: _p, ...row } = teacher;
@@ -206,6 +208,16 @@ describe("withCurrentPay", () => {
     expect(withCurrentPay([row], rules, "2026-12-01")[0]).toMatchObject({
       pay_model: "monthly",
       pay_amount: 900000,
+    });
+  });
+  it("of two versions on the same day, the later one is in force", () => {
+    const rules = [
+      { ...rule("per_session", "2026-12-01", 10000, null), version: 1 },
+      { ...rule("per_session", "2026-12-01", 12000, null), id: "v2", version: 2 },
+    ];
+    expect(withCurrentPay([row], rules, "2026-12-20")[0]).toMatchObject({ pay_amount: 12000 });
+    expect(withCurrentPay([row], [...rules].reverse(), "2026-12-20")[0]).toMatchObject({
+      pay_amount: 12000,
     });
   });
   it("a teacher without a rule gets 0% (no invented payout)", () => {

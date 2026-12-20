@@ -24,14 +24,16 @@ import { Route as ConsoleClassesRouteImport } from './routes/_console.classes'
 import { Route as ConsoleCommunicationsRouteImport } from './routes/_console.communications'
 import { Route as ConsoleDoorRouteImport } from './routes/_console.door'
 import { Route as ConsoleFinanceRouteImport } from './routes/_console.finance'
+import { Route as ConsoleMeRouteImport } from './routes/_console.me'
 import { Route as ConsoleMembersRouteImport } from './routes/_console.members'
 import { Route as ConsoleOverviewRouteImport } from './routes/_console.overview'
 import { Route as ConsoleReportsRouteImport } from './routes/_console.reports'
 import { Route as ConsoleSettingsRouteImport } from './routes/_console.settings'
-import { Route as ConsoleTeachersRouteImport } from './routes/_console.teachers'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as ConsoleStudentsIndexRouteImport } from './routes/_console.students.index'
 import { Route as ConsoleStudentsIdRouteImport } from './routes/_console.students.$id'
+import { Route as ConsoleTeachersIndexRouteImport } from './routes/_console.teachers.index'
+import { Route as ConsoleTeachersIdRouteImport } from './routes/_console.teachers.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -107,6 +109,11 @@ const ConsoleFinanceRoute = ConsoleFinanceRouteImport.update({
   path: '/finance',
   getParentRoute: () => ConsoleRoute,
 } as any)
+const ConsoleMeRoute = ConsoleMeRouteImport.update({
+  id: '/me',
+  path: '/me',
+  getParentRoute: () => ConsoleRoute,
+} as any)
 const ConsoleMembersRoute = ConsoleMembersRouteImport.update({
   id: '/members',
   path: '/members',
@@ -127,11 +134,6 @@ const ConsoleSettingsRoute = ConsoleSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => ConsoleRoute,
 } as any)
-const ConsoleTeachersRoute = ConsoleTeachersRouteImport.update({
-  id: '/teachers',
-  path: '/teachers',
-  getParentRoute: () => ConsoleRoute,
-} as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
   id: '/invite/$token',
   path: '/invite/$token',
@@ -145,6 +147,16 @@ const ConsoleStudentsIndexRoute = ConsoleStudentsIndexRouteImport.update({
 const ConsoleStudentsIdRoute = ConsoleStudentsIdRouteImport.update({
   id: '/students/$id',
   path: '/students/$id',
+  getParentRoute: () => ConsoleRoute,
+} as any)
+const ConsoleTeachersIndexRoute = ConsoleTeachersIndexRouteImport.update({
+  id: '/teachers/',
+  path: '/teachers/',
+  getParentRoute: () => ConsoleRoute,
+} as any)
+const ConsoleTeachersIdRoute = ConsoleTeachersIdRouteImport.update({
+  id: '/teachers/$id',
+  path: '/teachers/$id',
   getParentRoute: () => ConsoleRoute,
 } as any)
 
@@ -163,14 +175,16 @@ export interface FileRoutesByFullPath {
   '/communications': typeof ConsoleCommunicationsRoute
   '/door': typeof ConsoleDoorRoute
   '/finance': typeof ConsoleFinanceRoute
+  '/me': typeof ConsoleMeRoute
   '/members': typeof ConsoleMembersRoute
   '/overview': typeof ConsoleOverviewRoute
   '/reports': typeof ConsoleReportsRoute
   '/settings': typeof ConsoleSettingsRoute
-  '/teachers': typeof ConsoleTeachersRoute
   '/invite/$token': typeof InviteTokenRoute
   '/students/$id': typeof ConsoleStudentsIdRoute
+  '/teachers/$id': typeof ConsoleTeachersIdRoute
   '/students/': typeof ConsoleStudentsIndexRoute
+  '/teachers/': typeof ConsoleTeachersIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -187,14 +201,16 @@ export interface FileRoutesByTo {
   '/communications': typeof ConsoleCommunicationsRoute
   '/door': typeof ConsoleDoorRoute
   '/finance': typeof ConsoleFinanceRoute
+  '/me': typeof ConsoleMeRoute
   '/members': typeof ConsoleMembersRoute
   '/overview': typeof ConsoleOverviewRoute
   '/reports': typeof ConsoleReportsRoute
   '/settings': typeof ConsoleSettingsRoute
-  '/teachers': typeof ConsoleTeachersRoute
   '/invite/$token': typeof InviteTokenRoute
   '/students/$id': typeof ConsoleStudentsIdRoute
+  '/teachers/$id': typeof ConsoleTeachersIdRoute
   '/students': typeof ConsoleStudentsIndexRoute
+  '/teachers': typeof ConsoleTeachersIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -213,14 +229,16 @@ export interface FileRoutesById {
   '/_console/communications': typeof ConsoleCommunicationsRoute
   '/_console/door': typeof ConsoleDoorRoute
   '/_console/finance': typeof ConsoleFinanceRoute
+  '/_console/me': typeof ConsoleMeRoute
   '/_console/members': typeof ConsoleMembersRoute
   '/_console/overview': typeof ConsoleOverviewRoute
   '/_console/reports': typeof ConsoleReportsRoute
   '/_console/settings': typeof ConsoleSettingsRoute
-  '/_console/teachers': typeof ConsoleTeachersRoute
   '/invite/$token': typeof InviteTokenRoute
   '/_console/students/$id': typeof ConsoleStudentsIdRoute
+  '/_console/teachers/$id': typeof ConsoleTeachersIdRoute
   '/_console/students/': typeof ConsoleStudentsIndexRoute
+  '/_console/teachers/': typeof ConsoleTeachersIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -239,14 +257,16 @@ export interface FileRouteTypes {
     | '/communications'
     | '/door'
     | '/finance'
+    | '/me'
     | '/members'
     | '/overview'
     | '/reports'
     | '/settings'
-    | '/teachers'
     | '/invite/$token'
     | '/students/$id'
+    | '/teachers/$id'
     | '/students/'
+    | '/teachers/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -263,14 +283,16 @@ export interface FileRouteTypes {
     | '/communications'
     | '/door'
     | '/finance'
+    | '/me'
     | '/members'
     | '/overview'
     | '/reports'
     | '/settings'
-    | '/teachers'
     | '/invite/$token'
     | '/students/$id'
+    | '/teachers/$id'
     | '/students'
+    | '/teachers'
   id:
     | '__root__'
     | '/'
@@ -288,14 +310,16 @@ export interface FileRouteTypes {
     | '/_console/communications'
     | '/_console/door'
     | '/_console/finance'
+    | '/_console/me'
     | '/_console/members'
     | '/_console/overview'
     | '/_console/reports'
     | '/_console/settings'
-    | '/_console/teachers'
     | '/invite/$token'
     | '/_console/students/$id'
+    | '/_console/teachers/$id'
     | '/_console/students/'
+    | '/_console/teachers/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -419,6 +443,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleFinanceRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/_console/me': {
+      id: '/_console/me'
+      path: '/me'
+      fullPath: '/me'
+      preLoaderRoute: typeof ConsoleMeRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
     '/_console/members': {
       id: '/_console/members'
       path: '/members'
@@ -447,13 +478,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleSettingsRouteImport
       parentRoute: typeof ConsoleRoute
     }
-    '/_console/teachers': {
-      id: '/_console/teachers'
-      path: '/teachers'
-      fullPath: '/teachers'
-      preLoaderRoute: typeof ConsoleTeachersRouteImport
-      parentRoute: typeof ConsoleRoute
-    }
     '/invite/$token': {
       id: '/invite/$token'
       path: '/invite/$token'
@@ -475,6 +499,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConsoleStudentsIdRouteImport
       parentRoute: typeof ConsoleRoute
     }
+    '/_console/teachers/': {
+      id: '/_console/teachers/'
+      path: '/teachers'
+      fullPath: '/teachers/'
+      preLoaderRoute: typeof ConsoleTeachersIndexRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
+    '/_console/teachers/$id': {
+      id: '/_console/teachers/$id'
+      path: '/teachers/$id'
+      fullPath: '/teachers/$id'
+      preLoaderRoute: typeof ConsoleTeachersIdRouteImport
+      parentRoute: typeof ConsoleRoute
+    }
   }
 }
 
@@ -484,13 +522,15 @@ interface ConsoleRouteChildren {
   ConsoleCommunicationsRoute: typeof ConsoleCommunicationsRoute
   ConsoleDoorRoute: typeof ConsoleDoorRoute
   ConsoleFinanceRoute: typeof ConsoleFinanceRoute
+  ConsoleMeRoute: typeof ConsoleMeRoute
   ConsoleMembersRoute: typeof ConsoleMembersRoute
   ConsoleOverviewRoute: typeof ConsoleOverviewRoute
   ConsoleReportsRoute: typeof ConsoleReportsRoute
   ConsoleSettingsRoute: typeof ConsoleSettingsRoute
-  ConsoleTeachersRoute: typeof ConsoleTeachersRoute
   ConsoleStudentsIdRoute: typeof ConsoleStudentsIdRoute
+  ConsoleTeachersIdRoute: typeof ConsoleTeachersIdRoute
   ConsoleStudentsIndexRoute: typeof ConsoleStudentsIndexRoute
+  ConsoleTeachersIndexRoute: typeof ConsoleTeachersIndexRoute
 }
 
 const ConsoleRouteChildren: ConsoleRouteChildren = {
@@ -499,13 +539,15 @@ const ConsoleRouteChildren: ConsoleRouteChildren = {
   ConsoleCommunicationsRoute: ConsoleCommunicationsRoute,
   ConsoleDoorRoute: ConsoleDoorRoute,
   ConsoleFinanceRoute: ConsoleFinanceRoute,
+  ConsoleMeRoute: ConsoleMeRoute,
   ConsoleMembersRoute: ConsoleMembersRoute,
   ConsoleOverviewRoute: ConsoleOverviewRoute,
   ConsoleReportsRoute: ConsoleReportsRoute,
   ConsoleSettingsRoute: ConsoleSettingsRoute,
-  ConsoleTeachersRoute: ConsoleTeachersRoute,
   ConsoleStudentsIdRoute: ConsoleStudentsIdRoute,
+  ConsoleTeachersIdRoute: ConsoleTeachersIdRoute,
   ConsoleStudentsIndexRoute: ConsoleStudentsIndexRoute,
+  ConsoleTeachersIndexRoute: ConsoleTeachersIndexRoute,
 }
 
 const ConsoleRouteWithChildren =

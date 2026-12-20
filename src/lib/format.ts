@@ -11,11 +11,56 @@ export function formatNumber(n: number, _lang: Locale = "en") {
 export function formatMoney(piastres: number, lang: Locale = "en", signed = false) {
   const p = Math.round(piastres);
   const sign = p < 0 ? "−" : signed && p > 0 ? "+" : "";
+  const amount = formatAmount(Math.abs(p));
+  return lang === "ar" ? `${sign}${amount} ج.م` : `${sign}EGP ${amount}`;
+}
+/** Piastres as a pound number for a spreadsheet cell (the cell's number format shows the decimals). */
+export const poundsValue = (piastres: number) => Math.round(piastres) / 100;
+/** Piastres as a bare pound amount (12,400 or 12,400.50), for formulas where only the result carries the currency. */
+export function formatAmount(piastres: number) {
+  const p = Math.round(piastres);
   const abs = Math.abs(p);
   const whole = Math.floor(abs / 100).toLocaleString("en-US");
   const frac = abs % 100;
-  const amount = frac ? `${whole}.${String(frac).padStart(2, "0")}` : whole;
-  return lang === "ar" ? `${sign}${amount} ج.م` : `${sign}EGP ${amount}`;
+  return `${p < 0 ? "−" : ""}${frac ? `${whole}.${String(frac).padStart(2, "0")}` : whole}`;
+}
+
+/** The figures a statement's formula line shows, as the database returned them. */
+export interface PayFormulaFigures {
+  payKind:
+    "percentage" | "per_session" | "per_present_student" | "fixed_monthly" | "room_rent" | null;
+  payAmount: number | null;
+  payPercent: number | null;
+  collections: number;
+  sessionsHeld: number;
+  presentStudents: number;
+  base: number;
+}
+/**
+ * A statement's formula line, e.g. "40% × 12,400 = 4,960 ج.م". Presentation only: every figure comes from the
+ * database (teacher_pay_months), nothing is calculated here.
+ */
+export function payFormula(
+  f: PayFormulaFigures,
+  lang: Locale,
+  t: (k: string, v?: Record<string, string | number>) => string,
+) {
+  const total = formatMoney(f.base, lang);
+  const n = (x: number) => formatNumber(x, lang);
+  switch (f.payKind) {
+    case "percentage":
+      return `${n(f.payPercent ?? 0)}% × ${formatAmount(f.collections)} = ${total}`;
+    case "per_session":
+      return `${formatAmount(f.payAmount ?? 0)} × ${t("{n} sessions", { n: n(f.sessionsHeld) })} = ${total}`;
+    case "per_present_student":
+      return `${formatAmount(f.payAmount ?? 0)} × ${t("{n} present", { n: n(f.presentStudents) })} = ${total}`;
+    case "fixed_monthly":
+      return `${t("Fixed monthly")} = ${total}`;
+    case "room_rent":
+      return `${formatAmount(f.collections)} − ${formatAmount(f.payAmount ?? 0)} × ${t("{n} sessions", { n: n(f.sessionsHeld) })} = ${total}`;
+    default:
+      return `${t("No pay rule")} = ${total}`;
+  }
 }
 
 export function formatPercent(n: number, lang: Locale = "en") {

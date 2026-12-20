@@ -69,6 +69,7 @@ import type { MembershipRole } from "@/lib/supabase/types";
 import { DeviceBadge, useDevice } from "./device-gate";
 
 const nav = [
+  { to: "/me", label: "My week and pay", icon: Wallet, group: "Daily operations" },
   { to: "/door", label: "Door", icon: ScanLine, group: "Daily operations" },
   { to: "/overview", label: "Overview", icon: LayoutDashboard, group: "Daily operations" },
   { to: "/students", label: "Students", icon: Users, group: "Daily operations" },
@@ -93,7 +94,12 @@ const BOTTOM_ORDER = [
   "/communications",
 ];
 const bottomNavFor = (role: MembershipRole) =>
-  (role === "front_desk" ? ["/door", ...BOTTOM_ORDER] : BOTTOM_ORDER)
+  (role === "front_desk"
+    ? ["/door", ...BOTTOM_ORDER]
+    : role === "teacher"
+      ? ["/me", ...BOTTOM_ORDER]
+      : BOTTOM_ORDER
+  )
     .filter((to) => canOpen(role, to))
     .slice(0, 4)
     .map((to) => nav.find((item) => item.to === to)!);
@@ -132,6 +138,12 @@ const pageMeta: { match: (p: string) => boolean; title: string; subtitle: string
     subtitle: "Ledger, collections and receivables",
   },
   { match: (p) => p === "/teachers", title: "Teachers", subtitle: "Teaching staff and pay models" },
+  {
+    match: (p) => p.startsWith("/teachers/"),
+    title: "Teacher statement",
+    subtitle: "Sessions, pay, approval and payouts",
+  },
+  { match: (p) => p === "/me", title: "My week and pay", subtitle: "Your sessions and statements" },
   { match: (p) => p === "/reports", title: "Reports", subtitle: "Analytics and exports" },
   {
     match: (p) => p === "/communications",
