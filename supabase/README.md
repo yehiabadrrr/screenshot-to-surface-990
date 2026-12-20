@@ -110,6 +110,12 @@ records, invitations accepted by each person) and reuses them afterwards. It pro
   no discount from the device, nothing while locked;
 - the owner creates a teacher and a class with a schedule through the app's own save code
   (`src/lib/catalog/writes.ts`), visible to the center's front desk and invisible to center B;
+- teacher pay (step 7): a teacher reads only their own statements, pay months and week; front desk, assistants
+  and the other center read no statement, payable, payout or owner report. Only the owner or accountant
+  approves, and only with the figures they saw; the first ended open month is approved each run (on the first
+  run, last month after a bonus), then the latest approved month refuses a second approval, bonuses and
+  deductions, and any update or delete of its stored statement. Payouts and advances are keyed (a retry records
+  nothing more) and never exceed what remains; an advance is reversed with a reason in the same run;
 - an anonymous client reads nothing.
 
 To change the test numbers or the code: edit the config file, then
