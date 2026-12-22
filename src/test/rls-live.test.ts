@@ -1470,6 +1470,102 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
       expect((otherTeacherLines.data ?? []).every((r) => r.teacher_id === A.teacherId)).toBe(true);
     }, 120_000);
 
+    it("four copies of one approval or payout at once save it once, and each gets the saved result", async () => {
+      // A new teacher each run (deactivated at the end), so there is always a month to approve.
+      const { owner, accountant } = A.people;
+      const stamp = new Date().toISOString().slice(0, 16).replace(/\D/g, "");
+      const teacherId = await writeTeacher(
+        owner.client,
+        saveTeacherInput.parse({
+          centerId: A.centerId,
+          branchId: A.branchId,
+          name: `Live teacher ${stamp} (parallel)`,
+          subject: "Physics",
+          phone: "01012345678",
+          model: { type: "per_session", amount: 15000 },
+        }),
+      );
+      const last = new Date(Date.parse(`${thisMonth}T12:00:00Z`) - 15 * 86_400_000)
+        .toISOString()
+        .slice(0, 8)
+        .concat("01");
+      await money.recordTeacherAdjustment(owner.client, {
+        key: crypto.randomUUID(),
+        centerId: A.centerId,
+        teacherId,
+        month: last,
+        kind: "bonus",
+        amountPiastres: 7500,
+        reason: "Live suite: parallel approval",
+      });
+      const key = crypto.randomUUID();
+      const approved = await Promise.all(
+        [owner, accountant, owner, accountant].map(async (p) =>
+          toStatement(
+            await money.approveStatement(p.client, {
+              key,
+              teacherId,
+              month: last,
+              expectedDuePiastres: 7500,
+            }),
+          ),
+        ),
+      );
+      for (const s of approved) {
+        expect(s.status).toBe("approved");
+        expect(s.figures.due).toBe(7500);
+        expect(s.approvedAt).toBe(approved[0]!.approvedAt);
+      }
+      // The full amount each time: the copies that wait find nothing remaining, and still get the saved payout.
+      const pkey = crypto.randomUUID();
+      const paid = await Promise.all(
+        [1, 2, 3, 4].map(() =>
+          money.recordTeacherPayout(owner.client, {
+            key: pkey,
+            centerId: A.centerId,
+            teacherId,
+            kind: "payout",
+            amountPiastres: 7500,
+            method: "cash",
+            date: today,
+            month: last,
+          }),
+        ),
+      );
+      expect(paid.map((p) => p.id)).toEqual([pkey, pkey, pkey, pkey]);
+      const row = (await money.payMonths(owner.client, A.centerId, teacherId)).find(
+        (m) => m.month === last,
+      )!;
+      expect([row.status, num(row.payouts_piastres), num(row.remaining_piastres)]).toEqual([
+        "approved",
+        7500,
+        0,
+      ]);
+
+      // Time away, through the owner's own edits: kept on return, with the leaving date.
+      const left = `${last.slice(0, 8)}10`;
+      const teachers = untyped(owner).from("teachers");
+      const gone = await teachers.update({ active: false, left_on: left }).eq("id", teacherId);
+      expect(gone.error).toBeNull();
+      const back = await untyped(owner)
+        .from("teachers")
+        .update({ active: true })
+        .eq("id", teacherId)
+        .select("left_on")
+        .single();
+      expect(back.data).toEqual({ left_on: null });
+      const away = await untyped(owner)
+        .from("teacher_leave_periods")
+        .select("left_on, returned_on, created_by")
+        .eq("teacher_id", teacherId);
+      expect(away.data).toEqual([{ left_on: left, returned_on: today, created_by: owner.userId }]);
+      const end = await untyped(owner)
+        .from("teachers")
+        .update({ active: false })
+        .eq("id", teacherId);
+      expect(end.error).toBeNull();
+    }, 120_000);
+
     it("time away is written by the database only, and read by the owner, the accountant and the teacher", async () => {
       const { owner, accountant, teacher, assistant, front_desk } = A.people;
       for (const p of [owner, accountant, teacher]) {
