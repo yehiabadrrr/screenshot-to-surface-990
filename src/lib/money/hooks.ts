@@ -1107,7 +1107,7 @@ export function usePayMonths(teacherId?: string): Result<PayMonthRow[]> {
 export function useTeacherStatement(
   teacherId: string | undefined,
   month: string,
-): Result<StatementView> {
+): Result<StatementView> & { refreshing: boolean } {
   const s = useMoneyScope();
   const demo = useDemoPay(s);
   const { center } = useCenter();
@@ -1135,9 +1135,14 @@ export function useTeacherStatement(
   }, [demo.state, demo.data, teacherId, month, center.name]);
   if (s.local)
     return local
-      ? done(local)
-      : { ...done(undefined), isError: true, error: new Error("Statement not found") };
-  return fromQuery(q);
+      ? { ...done(local), refreshing: false }
+      : {
+          ...done(undefined),
+          isError: true,
+          error: new Error("Statement not found"),
+          refreshing: false,
+        };
+  return { ...fromQuery(q), refreshing: q.isFetching };
 }
 
 /** The owner's monthly report: one row per branch, a row for teachers without a branch (if any), and the total. */
@@ -1305,6 +1310,16 @@ export function usePayJobs(teacherId: string | undefined) {
     retry,
     discard,
   };
+}
+
+/**
+ * Whether approving and paying wait: a pay write of this teacher is still saving, or the statement on screen is being
+ * read again after one. Until then the figures are the old ones, and a second tap would send a second approval or
+ * payout that the database refuses. A failed write does not hold: it stays listed with Retry and Discard.
+ */
+export function usePayHold(teacherId: string | undefined, refreshing: boolean) {
+  const { jobs } = usePayJobs(teacherId);
+  return refreshing || jobs.some((j) => j.state === "saving");
 }
 
 /**

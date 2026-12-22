@@ -1,7 +1,7 @@
 /**
  * Teacher pay (step 7): statements, approval locks, adjustments, advances, payouts and the owner's monthly report,
- * as pure functions over an in-memory model. It is the database's rule set (migration 20261219120000) written
- * again: real centers show only what the SQL returns; this engine runs the Demo Center and previews, and the shared
+ * as pure functions over an in-memory model. It is the database's rule set (migrations 20261219120000 and
+ * 20261222193000) written again: real centers show only what the SQL returns; this engine runs the Demo Center and previews, and the shared
  * cases in src/test/fixtures/teacher-pay-cases.ts prove both give the same figures to the piastre.
  *
  * Rules
@@ -10,10 +10,12 @@
  *   them, make-ups included.
  * - collections: per class, payments − refunds dated in the month, net of reversals dated in it; shared between the
  *   teachers who taught its approved sessions that month by sessions taught, each share rounded to the piastre;
- *   with no approved session that month, all of it to the class's teacher.
+ *   with no approved session that month, all of it to the teacher of the class's nearest approved session (the
+ *   earlier one when two are as near), so moving a class never moves past months' money; a class that never had an
+ *   approved session: its teacher.
  * - The rule in force for a month is the latest version effective on or before its last day.
  * - base payable: percentage round(percent × collections / 100) · per session amount × sessions · per present
- *   student amount × present · fixed monthly amount (until the month the teacher left) · room rent
+ *   student amount × present · fixed monthly amount (not for whole months the teacher was away) · room rent
  *   collections − amount × sessions (may be negative).
  * - Rounding is half away from zero, exactly (integers only), as PostgreSQL rounds numeric.
  * - An approved month is frozen. Later changes to closed months are carried into the next statement as late changes;
@@ -45,6 +47,8 @@ export interface PayTeacher {
   branchId: string | null;
   active: boolean;
   leftOn: string | null;
+  /** Earlier times away, ended by a return. */
+  away: { left: string; returned: string }[];
 }
 export interface PayClass {
   id: string;
@@ -103,6 +107,15 @@ export interface PayFigures {
   due: number;
   advanceDeducted: number;
 }
+/** One line of "Changes to earlier months": now − approved − carried is what the statement settles for the month. */
+export interface PayLateLine {
+  month: string;
+  /** The base approved for the month (0 when it was never approved on its own). */
+  approved: number;
+  /** What later statements already carried of its changes. */
+  carried: number;
+  now: number;
+}
 export interface PayStatement extends PayFigures {
   id: string;
   teacherId: string;
@@ -110,6 +123,8 @@ export interface PayStatement extends PayFigures {
   branchId: string | null;
   approvedAt: string;
   approvedByName: string;
+  /** The changes to earlier months it settled, as approved. */
+  lateLines: PayLateLine[];
 }
 export interface PayBranch {
   id: string;
@@ -197,6 +212,39 @@ export function ruleInForce(state: PayState, teacherId: string, month: string) {
   );
 }
 
+/** Whether a teacher was away for the whole month: after the month they left in, before the month they came back in. */
+export function teacherAway(teacher: PayTeacher | undefined, month: string): boolean {
+  if (!teacher) return false;
+  return (
+    (teacher.leftOn !== null && month > monthOf(teacher.leftOn)) ||
+    teacher.away.some((a) => month > monthOf(a.left) && month < monthOf(a.returned))
+  );
+}
+
+const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / 86_400_000;
+/**
+ * Who a class's collections belong to in a month without an approved session: the teacher of its nearest approved
+ * session, counted from the month's first day back and from its last day on (the earlier one when both are as near);
+ * a class that never had one: its teacher.
+ */
+export function classMonthTeacher(state: PayState, classId: string, month: string): string | null {
+  const end = lastDayOf(month);
+  let before: PaySession | null = null;
+  let after: PaySession | null = null;
+  for (const s of state.sessions) {
+    if (s.classId !== classId || s.status !== "approved") continue;
+    if (s.date < month && (!before || s.date > before.date)) before = s;
+    if (s.date > end && (!after || s.date < after.date)) after = s;
+  }
+  if (before && after)
+    return dayNumber(month) - dayNumber(before.date) <= dayNumber(after.date) - dayNumber(end)
+      ? before.teacherId
+      : after.teacherId;
+  return (
+    (before ?? after)?.teacherId ?? state.classes.find((c) => c.id === classId)?.teacherId ?? null
+  );
+}
+
 export interface ClassShare {
   classId: string;
   classCode: string;
@@ -244,7 +292,8 @@ export function payLive(state: PayState, teacherId: string, month: string): Live
     );
     const mine = taught.filter((s) => s.teacherId === teacherId).length;
     const net = m.payments - m.refunds;
-    if (taught.length === 0 ? cls.teacherId !== teacherId : mine === 0) continue;
+    if (taught.length === 0 ? classMonthTeacher(state, classId, month) !== teacherId : mine === 0)
+      continue;
     classes.push({
       classId,
       classCode: cls.code,
@@ -275,7 +324,7 @@ export function payLive(state: PayState, teacherId: string, month: string): Live
         base = amount * presentStudents;
         break;
       case "fixed_monthly":
-        base = !teacher?.leftOn || month <= monthOf(teacher.leftOn) ? amount : 0;
+        base = teacherAway(teacher, month) ? 0 : amount;
         break;
       case "room_rent":
         base = collections - amount * sessions.length;
@@ -309,13 +358,13 @@ export function activityMonths(state: PayState, teacherId: string): string[] {
   }
   for (const key of classMonths) {
     const [classId, month] = key.split("|") as [string, string];
-    const cls = state.classes.find((c) => c.id === classId);
     const taught = state.sessions.filter(
       (s) => s.classId === classId && s.status === "approved" && inMonth(s.date, month),
     );
     if (
-      taught.some((s) => s.teacherId === teacherId) ||
-      (cls?.teacherId === teacherId && taught.length === 0)
+      taught.length === 0
+        ? classMonthTeacher(state, classId, month) === teacherId
+        : taught.some((s) => s.teacherId === teacherId)
     )
       out.add(month);
   }
@@ -329,12 +378,10 @@ export function activityMonths(state: PayState, teacherId: string): string[] {
     .filter((r) => r.teacherId === teacherId && r.kind === "fixed_monthly")
     .map((r) => r.from)
     .sort()[0];
-  if (fixed) {
-    const stop =
-      teacher?.leftOn && monthOf(teacher.leftOn) < current ? monthOf(teacher.leftOn) : current;
-    for (let m = monthOf(fixed); m <= stop; m = addMonth(m))
-      if (ruleInForce(state, teacherId, m)?.kind === "fixed_monthly") out.add(m);
-  }
+  if (fixed)
+    for (let m = monthOf(fixed); m <= current; m = addMonth(m))
+      if (!teacherAway(teacher, m) && ruleInForce(state, teacherId, m)?.kind === "fixed_monthly")
+        out.add(m);
   for (const s of state.statements) if (s.teacherId === teacherId) out.add(s.month);
   return [...out].filter((m) => m <= current).sort();
 }
@@ -403,6 +450,30 @@ export function carryOf(state: PayState, teacherId: string, forMonth?: string) {
   const pool = advancePool(state, teacherId);
   if (month === null && last !== null && (late !== 0 || pool !== 0)) month = addMonth(last);
   return { month, late, pool };
+}
+
+/**
+ * The earlier months whose changes a statement for `month` settles. What a month was last settled at is its `now` in
+ * the latest statement that listed it, else its approved base; it is listed while it gives something else now. The
+ * lines' now − approved − carried add up to the statement's late changes.
+ */
+export function lateLinesOf(state: PayState, teacherId: string, month: string): PayLateLine[] {
+  const mine = state.statements
+    .filter((s) => s.teacherId === teacherId)
+    .sort((a, b) => a.month.localeCompare(b.month));
+  const settled = new Map<string, number>();
+  for (const s of mine) for (const l of s.lateLines) settled.set(l.month, l.now);
+  // A month listed before may have nothing left to pay now, and so no activity.
+  const months = new Set([...activityMonths(state, teacherId), ...settled.keys()]);
+  return [...months]
+    .filter((m) => m < month)
+    .sort()
+    .flatMap((m) => {
+      const approved = mine.find((s) => s.month === m)?.base ?? 0;
+      const last = settled.get(m) ?? approved;
+      const now = payLive(state, teacherId, m).base;
+      return now === last ? [] : [{ month: m, approved, carried: last - approved, now }];
+    });
 }
 
 export const advanceDeduction = (pool: number, due: number) =>
@@ -527,6 +598,7 @@ export function approveStatement(
     advanceDeducted: advanceDeduction(carry.pool, due),
     approvedAt: input.at ?? new Date().toISOString(),
     approvedByName: input.byName ?? "",
+    lateLines: lateLinesOf(state, teacherId, month),
   };
 }
 

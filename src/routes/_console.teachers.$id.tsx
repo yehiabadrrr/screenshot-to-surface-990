@@ -46,6 +46,7 @@ import {
   addMonth,
   monthOf,
   payMonthChoices,
+  usePayHold,
   usePayMonths,
   useTeacherStatement,
 } from "@/lib/money/hooks";
@@ -92,6 +93,7 @@ function StatementPage() {
   const st = useTeacherStatement(id, month);
   const [dialog, setDialog] = useState<DialogState>(null);
   const v = st.data;
+  const held = usePayHold(v?.teacher.id, st.refreshing);
   const teacher = L.teacherById(id);
 
   const choices = useMemo(() => {
@@ -278,13 +280,13 @@ function StatementPage() {
         {canPay && (
           <div className="flex flex-wrap gap-2">
             {v.status === "open" && v.ended && !earlierWaiting && (
-              <Button onClick={() => openDialog({ kind: "approve" })}>
+              <Button disabled={held} onClick={() => openDialog({ kind: "approve" })}>
                 <CheckCircle2 />
                 {t("Review and approve")}
               </Button>
             )}
             {v.status === "approved" && f.remaining > 0 && (
-              <Button onClick={() => openDialog({ kind: "payout" })}>
+              <Button disabled={held} onClick={() => openDialog({ kind: "payout" })}>
                 <Wallet />
                 {t("Record payout")}
               </Button>

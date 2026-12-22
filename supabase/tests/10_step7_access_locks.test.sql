@@ -3,7 +3,7 @@
 -- The pay figures themselves are in 09_step7_teacher_pay_cases.test.sql.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(63);
+select plan(75);
 
 -- ---------------------------------------------------------------------------
 -- Fixture (as the table owner)
@@ -109,6 +109,13 @@ select throws_ok($$ select public.record_teacher_payout(gen_random_uuid(), 'c7a0
                       'e7a00000-0000-4000-8000-000000000001', 'payout', 6001, 'cash', null,
                       (date_trunc('month', public.cairo_today()) - interval '1 month')::date) $$,
   '22023', null, 'a payout cannot exceed what remains (60 EGP)');
+-- A retry that waited for its first attempt reaches the insert with a key that is taken and a month already paid: it must
+-- end as a duplicate (which record_teacher_payout answers with the saved entry), not as "more than what remains".
+select throws_ok($$ insert into public.ledger_entries (id, center_id, type, teacher_id, branch_id, amount_piastres, method, payout_month, payout_kind)
+                    values ('d7000000-0000-4000-8000-000000000003', 'c7a00000-0000-4000-8000-000000000000', 'teacher_payout',
+                            'e7a00000-0000-4000-8000-000000000001', 'b7a00000-0000-4000-8000-000000000001', 6001, 'cash',
+                            (date_trunc('month', public.cairo_today()) - interval '1 month')::date, 'payout') $$,
+  '23505', null, 'a payout whose key is already saved is a duplicate, not a refusal');
 
 -- ---------------------------------------------------------------------------
 -- Front desk and assistants never see teacher pay
@@ -231,6 +238,20 @@ select is((select left_on from public.teachers where id = 'e7a00000-0000-4000-80
   'their last day is today');
 select lives_ok($$ update public.teachers set active = true where id = 'e7a00000-0000-4000-8000-000000000002' $$, 'and brings them back');
 select is((select left_on from public.teachers where id = 'e7a00000-0000-4000-8000-000000000002'), null::date, 'which clears it');
+select is_empty($$ select 1 from public.teacher_leave_periods $$, 'back the same day: no time away');
+-- Time away is recorded on return, so the months between owe no fixed pay (cases in 09).
+select lives_ok($$ update public.teachers set active = false, left_on = public.cairo_today() - 100
+                    where id = 'e7a00000-0000-4000-8000-000000000002' $$, 'Teacher Two left 100 days ago');
+select lives_ok($$ update public.teachers set active = true where id = 'e7a00000-0000-4000-8000-000000000002' $$, 'and comes back today');
+select is((select left_on from public.teachers where id = 'e7a00000-0000-4000-8000-000000000002'), null::date, 'they are teaching again');
+select is((select string_agg(concat_ws(' ', teacher_id, left_on, returned_on, created_by), '; ') from public.teacher_leave_periods),
+  concat_ws(' ', 'e7a00000-0000-4000-8000-000000000002', public.cairo_today() - 100, public.cairo_today(),
+            'a7000000-0000-4000-8000-000000000001'), 'the time away is kept, with who brought them back');
+select throws_ok($$ insert into public.teacher_leave_periods (center_id, teacher_id, left_on, returned_on)
+                    values ('c7a00000-0000-4000-8000-000000000000', 'e7a00000-0000-4000-8000-000000000001', '2026-01-01', '2026-06-01') $$,
+  '42501', null, 'the owner cannot write time away directly');
+select throws_ok($$ update public.teacher_leave_periods set returned_on = left_on $$, '42501', null, 'nor change it');
+select throws_ok($$ delete from public.teacher_leave_periods $$, '42501', null, 'nor delete it');
 
 -- A payment without a class is linked to the student's only class.
 select is((select class_id from public.record_payment('d7000000-0000-4000-8000-000000000005', 'c7a00000-0000-4000-8000-000000000000',
@@ -246,6 +267,11 @@ select throws_ok($$ select public.teacher_statement('e7a00000-0000-4000-8000-000
   '42501', null, 'owner B cannot open a Center A statement');
 select throws_ok($$ select * from public.owner_monthly_report('c7a00000-0000-4000-8000-000000000000', public.cairo_today()) $$,
   '42501', null, 'nor its owner report');
+select is_empty($$ select 1 from public.teacher_leave_periods $$, 'nor its teachers'' time away');
+select set_config('request.jwt.claims', '{"sub":"a7000000-0000-4000-8000-000000000003","role":"authenticated"}', true);
+select is_empty($$ select 1 from public.teacher_leave_periods $$, 'front desk sees no time away');
+select set_config('request.jwt.claims', '{"sub":"a7000000-0000-4000-8000-000000000005","role":"authenticated"}', true);
+select is_empty($$ select 1 from public.teacher_leave_periods $$, 'a teacher sees no other teacher''s time away');
 reset role;
 select ok(not has_function_privilege('anon', 'public.teacher_pay_months(uuid, uuid)', 'EXECUTE'), 'anon cannot read teacher pay');
 

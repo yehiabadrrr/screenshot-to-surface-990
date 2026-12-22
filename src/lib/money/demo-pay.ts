@@ -21,6 +21,7 @@ import {
   checkReversal,
   lastApproved,
   lastDayOf,
+  lateLinesOf,
   monthOf,
   payLive,
   payMonths,
@@ -181,6 +182,7 @@ export function demoPayState(input: {
       branchId: t.branch || null,
       active: true,
       leftOn: null,
+      away: [],
     })),
     rules: teachers.map((t) => ({
       teacherId: t.id,
@@ -305,25 +307,14 @@ function linesOf(
       : [],
     advancePool: isCarry ? carry.pool : 0,
     late: isCarry
-      ? activityMonths(state, teacherId)
-          .filter((m) => m < month)
-          .flatMap((m) => {
-            const st = state.statements.find((x) => x.teacherId === teacherId && x.month === m);
-            const now = payLive(state, teacherId, m).base;
-            if (now === (st?.base ?? 0)) return [];
-            return [
-              {
-                month: m,
-                approved: st?.base ?? 0,
-                now,
-                alreadyCarried: state.statements
-                  .filter((x) => x.teacherId === teacherId && x.month > m)
-                  .reduce((a, x) => a + x.late, 0),
-                lateSessions: [],
-                amendments: 0,
-              },
-            ];
-          })
+      ? lateLinesOf(state, teacherId, month).map((l) => ({
+          month: l.month,
+          approved: l.approved,
+          now: l.now,
+          alreadyCarried: l.carried,
+          lateSessions: [],
+          amendments: 0,
+        }))
       : [],
   };
 }
@@ -587,6 +578,7 @@ export function seedDemoPay(state: PayState, d: DemoPayData) {
         advanceDeducted: 0,
         approvedAt: `${next.slice(0, 8)}03T08:00:00Z`,
         approvedByName: staff.owner,
+        lateLines: [],
       };
       const lines = {
         ...linesFromLive(state, live),

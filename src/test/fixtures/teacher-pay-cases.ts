@@ -27,6 +27,8 @@ export interface CaseTeacher {
   branch?: string | null;
   rules: CaseRule[];
   leftOn?: string;
+  /** Earlier times away, ended by a return. */
+  away?: { left: string; returned: string }[];
 }
 export interface CaseClass {
   key: string;
@@ -89,6 +91,18 @@ export interface CaseExpect {
   payouts?: number;
   paid?: number;
   remaining?: number;
+  /**
+   * "Changes to earlier months" on the month's statement: the base approved for the month, what later statements
+   * already carried of its changes, and its base now. The statement's late changes are the sum of now − approved −
+   * carried.
+   */
+  lateLines?: CaseLateLine[];
+}
+export interface CaseLateLine {
+  month: string;
+  approved: number;
+  carried: number;
+  now: number;
 }
 export interface CaseReportRow {
   /** A branch name, "none" (teachers without a branch) or "total". */
@@ -140,7 +154,10 @@ export const EXPECT_COLUMNS = {
   payouts: "payouts_piastres",
   paid: "paid_piastres",
   remaining: "remaining_piastres",
-} as const satisfies Record<Exclude<keyof CaseExpect, "teacher" | "month" | "missing">, string>;
+} as const satisfies Record<
+  Exclude<keyof CaseExpect, "teacher" | "month" | "missing" | "lateLines">,
+  string
+>;
 export const REPORT_COLUMNS = {
   billed: "billed_piastres",
   discounts: "discounts_piastres",
@@ -997,9 +1014,18 @@ const cases: PayCase[] = [
             base: 10000,
             late: 10000,
             due: 20000,
+            lateLines: [{ month: "2026-10-01", approved: 20000, carried: 0, now: 30000 }],
           },
           { teacher: "T2", month: "2026-10-01", status: "approved", presentStudents: 5, due: 5000 },
-          { teacher: "T2", month: "2026-11-01", status: "open", base: 0, late: -2000, due: -2000 },
+          {
+            teacher: "T2",
+            month: "2026-11-01",
+            status: "open",
+            base: 0,
+            late: -2000,
+            due: -2000,
+            lateLines: [{ month: "2026-10-01", approved: 5000, carried: 0, now: 3000 }],
+          },
         ],
       },
       {
@@ -1016,6 +1042,7 @@ const cases: PayCase[] = [
             base: 10000,
             late: 10000,
             due: 20000,
+            lateLines: [{ month: "2026-10-01", approved: 20000, carried: 0, now: 30000 }],
           },
           { teacher: "T", month: "2026-12-01", missing: true },
         ],
@@ -1024,7 +1051,16 @@ const cases: PayCase[] = [
         label: "one more October session after November is approved",
         sessions: [{ key: "k-26", class: "K", date: "2026-10-26", present: 2 }],
         expect: [
-          { teacher: "T", month: "2026-12-01", status: "open", base: 0, late: 10000, due: 10000 },
+          {
+            teacher: "T",
+            month: "2026-12-01",
+            status: "open",
+            base: 0,
+            late: 10000,
+            due: 10000,
+            // 100 EGP of October's changes went into November; only the new session is left.
+            lateLines: [{ month: "2026-10-01", approved: 20000, carried: 10000, now: 40000 }],
+          },
         ],
       },
     ],
@@ -1190,6 +1226,191 @@ const cases: PayCase[] = [
         expect: [
           { teacher: "T", month: "2026-09-01", base: 10000 },
           { teacher: "T", month: "2026-10-01", base: 24000 },
+        ],
+      },
+    ],
+  },
+  {
+    name: "a change to an earlier month is listed once",
+    teachers: [
+      { key: "T", rules: [{ from: "2026-01-01", kind: "per_present_student", amount: 1000 }] },
+    ],
+    classes: [{ key: "K", teacher: "T", students: 5 }],
+    phases: [
+      {
+        label: "August approved, then a student marked absent",
+        sessions: ["08", "09", "10", "11"].map((m) => ({
+          key: `k-${m}`,
+          class: "K",
+          date: `2026-${m}-05`,
+          present: 4,
+          absent: 1,
+        })),
+        actions: [{ do: "approve", teacher: "T", month: "2026-08-01", due: 4000 }],
+        expect: [{ teacher: "T", month: "2026-09-01", base: 4000, late: 0, lateLines: [] }],
+      },
+      {
+        label: "September carries it",
+        amend: [{ session: "k-08", presentDelta: -1 }],
+        actions: [{ do: "approve", teacher: "T", month: "2026-09-01", due: 3000 }],
+        expect: [
+          {
+            teacher: "T",
+            month: "2026-09-01",
+            status: "approved",
+            base: 4000,
+            late: -1000,
+            due: 3000,
+            lateLines: [{ month: "2026-08-01", approved: 4000, carried: 0, now: 3000 }],
+          },
+          {
+            teacher: "T",
+            month: "2026-10-01",
+            status: "open",
+            base: 4000,
+            late: 0,
+            due: 4000,
+            lateLines: [],
+          },
+        ],
+      },
+      {
+        label: "October is approved with nothing to list",
+        actions: [{ do: "approve", teacher: "T", month: "2026-10-01", due: 4000 }],
+        expect: [
+          { teacher: "T", month: "2026-10-01", status: "approved", late: 0, lateLines: [] },
+          { teacher: "T", month: "2026-11-01", status: "open", late: 0, lateLines: [] },
+        ],
+      },
+      {
+        label: "the absent student is marked present",
+        amend: [{ session: "k-08", presentDelta: 1 }],
+        // August is back at the approved 40 EGP, but September took 10 EGP off: November gives it back.
+        expect: [
+          {
+            teacher: "T",
+            month: "2026-11-01",
+            status: "open",
+            base: 4000,
+            late: 1000,
+            due: 5000,
+            lateLines: [{ month: "2026-08-01", approved: 4000, carried: -1000, now: 4000 }],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    name: "collections in a month without sessions follow the nearest approved session",
+    teachers: [
+      { key: "A", rules: [{ from: "2026-01-01", kind: "percentage", percent: 50 }] },
+      { key: "B", rules: [{ from: "2026-01-01", kind: "percentage", percent: 40 }] },
+    ],
+    classes: [
+      { key: "K", teacher: "A", students: 2 },
+      { key: "N", teacher: "A", students: 1 },
+    ],
+    phases: [
+      {
+        label: "October paid without a session; A taught on 28 September",
+        sessions: [{ key: "k-s28", class: "K", date: "2026-09-28", present: 2 }],
+        entries: [
+          { type: "payment", student: "K-1", class: "K", amount: 40000, date: "2026-10-05" },
+          { type: "payment", student: "K-2", class: "K", amount: 20000, date: "2026-10-12" },
+        ],
+        // 600 EGP × 50% = 300 EGP.
+        expect: [
+          { teacher: "A", month: "2026-09-01", sessionsHeld: 1, collections: 0, base: 0 },
+          { teacher: "A", month: "2026-10-01", sessionsHeld: 0, collections: 60000, base: 30000 },
+          { teacher: "B", month: "2026-10-01", missing: true },
+        ],
+      },
+      {
+        label: "the class moves to B: October stays with A",
+        actions: [
+          { do: "classTeacher", class: "K", teacher: "B" },
+          { do: "approve", teacher: "A", month: "2026-09-01", due: 0 },
+          { do: "approve", teacher: "A", month: "2026-10-01", due: 30000 },
+        ],
+        expect: [
+          { teacher: "A", month: "2026-10-01", status: "approved", due: 30000 },
+          { teacher: "A", month: "2026-11-01", missing: true },
+          { teacher: "B", month: "2026-10-01", missing: true },
+        ],
+      },
+      {
+        // 28 September is 3 days before October, 3 November 3 days after it: the earlier session keeps it.
+        label: "B's first session, as near as A's last",
+        sessions: [{ key: "k-n03", class: "K", date: "2026-11-03", present: 2 }],
+        expect: [
+          { teacher: "A", month: "2026-11-01", missing: true },
+          { teacher: "B", month: "2026-10-01", missing: true },
+          { teacher: "B", month: "2026-11-01", sessionsHeld: 1, collections: 0, base: 0 },
+        ],
+      },
+      {
+        // A nearer session: October's 600 EGP is B's (40% = 240 EGP) and A gives the 300 EGP back. Never both.
+        label: "a nearer session of B's is approved",
+        sessions: [{ key: "k-n01", class: "K", date: "2026-11-01", present: 2 }],
+        expect: [
+          {
+            teacher: "A",
+            month: "2026-11-01",
+            status: "open",
+            base: 0,
+            late: -30000,
+            due: -30000,
+            lateLines: [{ month: "2026-10-01", approved: 30000, carried: 0, now: 0 }],
+          },
+          { teacher: "B", month: "2026-10-01", status: "open", collections: 60000, base: 24000 },
+        ],
+      },
+      {
+        label: "a class that never had a session: its teacher",
+        entries: [
+          { type: "payment", student: "N-1", class: "N", amount: 10000, date: "2026-11-05" },
+        ],
+        expect: [
+          { teacher: "A", month: "2026-11-01", collections: 10000, base: 5000, due: -25000 },
+          { teacher: "B", month: "2026-11-01", collections: 0, base: 0 },
+        ],
+      },
+    ],
+  },
+  {
+    name: "fixed monthly, away and back: nothing for the months away",
+    teachers: [
+      {
+        key: "T",
+        rules: [{ from: "2026-05-01", kind: "fixed_monthly", amount: 300000 }],
+        away: [{ left: "2026-06-10", returned: "2026-09-05" }],
+        leftOn: "2026-10-20",
+      },
+    ],
+    classes: [],
+    phases: [
+      {
+        label: "the months of leaving and returning are paid, the ones between are not",
+        expect: [
+          { teacher: "T", month: "2026-05-01", base: 300000 },
+          { teacher: "T", month: "2026-06-01", base: 300000 },
+          { teacher: "T", month: "2026-07-01", missing: true },
+          { teacher: "T", month: "2026-08-01", missing: true },
+          { teacher: "T", month: "2026-09-01", base: 300000 },
+          { teacher: "T", month: "2026-10-01", base: 300000 },
+          { teacher: "T", month: "2026-11-01", missing: true },
+        ],
+      },
+      {
+        label: "approved in order, without the months away",
+        actions: [
+          { do: "approve", teacher: "T", month: "2026-05-01", due: 300000 },
+          { do: "approve", teacher: "T", month: "2026-06-01", due: 300000 },
+          { do: "approve", teacher: "T", month: "2026-09-01", due: 300000 },
+        ],
+        expect: [
+          { teacher: "T", month: "2026-09-01", status: "approved", late: 0, due: 300000 },
+          { teacher: "T", month: "2026-10-01", status: "open", late: 0, due: 300000 },
         ],
       },
     ],

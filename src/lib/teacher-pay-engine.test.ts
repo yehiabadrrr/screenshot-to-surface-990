@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { cairoToday } from "./business-date";
 import {
+  lateLinesOf,
   ownerMonthlyReport,
   payMonths,
   percentOf,
@@ -20,7 +21,7 @@ import cases, {
 import { initialState, playPhase } from "@/test/fixtures/teacher-pay-model";
 
 const FIELD: Record<
-  Exclude<keyof CaseExpect, "teacher" | "month" | "missing">,
+  Exclude<keyof CaseExpect, "teacher" | "month" | "missing" | "lateLines">,
   keyof PayMonthRow
 > = {
   status: "status",
@@ -101,6 +102,18 @@ describe("teacher pay cases (engine)", () => {
                 have[k] = row![f];
               }
             expect(have, `${e.teacher} ${month}`).toEqual(want);
+            // The changes a statement lists add up to its late changes, whether or not the case spells them out.
+            const st = state.statements.find((s) => s.teacherId === e.teacher && s.month === month);
+            const lines = st
+              ? st.lateLines
+              : row!.late !== 0 || e.lateLines
+                ? lateLinesOf(state, e.teacher, month)
+                : [];
+            if (e.lateLines) expect(lines, `${e.teacher} ${month} changes`).toEqual(e.lateLines);
+            expect(
+              lines.reduce((a, l) => a + l.now - l.approved - l.carried, 0),
+              `${e.teacher} ${month} changes add up`,
+            ).toBe(row!.late);
           }
           if (phase.report) {
             const rows = ownerMonthlyReport(state, phase.report.month);

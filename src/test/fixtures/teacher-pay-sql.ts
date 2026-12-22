@@ -11,6 +11,7 @@ import {
   REPORT_COLUMNS,
   type CaseAction,
   type CaseExpect,
+  type CaseLateLine,
   type CaseReportRow,
   type PayCase,
 } from "./teacher-pay-cases";
@@ -83,6 +84,11 @@ export function teacherPayPgtap(cases: PayCase[]): string {
           })
           .join(",\n")};`,
       );
+    for (const t of c.teachers)
+      for (const a of t.away ?? [])
+        out.push(
+          `insert into public.teacher_leave_periods (center_id, teacher_id, left_on, returned_on) values (${[q(center), q(teacher(t.key)), q(a.left), q(a.returned)].join(", ")});`,
+        );
     for (const t of c.teachers)
       for (const r of t.rules)
         out.push(
@@ -238,8 +244,18 @@ export function teacherPayPgtap(cases: PayCase[]): string {
             : `select lives_ok($$ ${sql} $$, ${what});`,
         );
       });
-      for (const e of phase.expect ?? [])
+      for (const e of phase.expect ?? []) {
         tap(expectSql(e, center, teacher(e.teacher), desc(phase.label, `${e.teacher} ${e.month}`)));
+        if (e.lateLines)
+          tap(
+            lateLinesSql(
+              e.lateLines,
+              e.month,
+              teacher(e.teacher),
+              desc(phase.label, `${e.teacher} ${e.month}`, "changes to earlier months"),
+            ),
+          );
+      }
       if (phase.report)
         for (const r of phase.report.rows)
           tap(
@@ -331,6 +347,22 @@ function expectSql(e: CaseExpect, center: string, teacherId: string, description
   const have = fields.map((k) => `'${EXPECT_COLUMNS[k]}', m.${EXPECT_COLUMNS[k]}`).join(", ");
   const want = Object.fromEntries(fields.map((k) => [EXPECT_COLUMNS[k], e[k]]));
   return `select is((select jsonb_build_object(${have})::text ${from}), ${q(JSON.stringify(want))}::jsonb::text, ${description});`;
+}
+
+/** The statement document's "changes to earlier months", without the sessions and amendments behind them. */
+function lateLinesSql(
+  lines: CaseLateLine[],
+  month: string,
+  teacherId: string,
+  description: string,
+) {
+  const want = lines.map((l) => ({
+    month: l.month,
+    approved: l.approved,
+    carried: l.carried,
+    now: l.now,
+  }));
+  return `select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement(${q(teacherId)}, ${date(month)})->'lines'->'late') l), ${q(JSON.stringify(want))}::jsonb::text, ${description});`;
 }
 
 function reportSql(

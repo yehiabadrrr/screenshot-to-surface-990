@@ -115,7 +115,8 @@ records, invitations accepted by each person) and reuses them afterwards. It pro
   approves, and only with the figures they saw; the first ended open month is approved each run (on the first
   run, last month after a bonus), then the latest approved month refuses a second approval, bonuses and
   deductions, and any update or delete of its stored statement. Payouts and advances are keyed (a retry records
-  nothing more) and never exceed what remains; an advance is reversed with a reason in the same run;
+  nothing more, also when four copies arrive at once) and never exceed what remains; an advance is reversed with a
+  reason in the same run; a teacher's time away is written by the database only;
 - an anonymous client reads nothing.
 
 To change the test numbers or the code: edit the config file, then

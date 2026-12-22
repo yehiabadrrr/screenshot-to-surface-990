@@ -54,6 +54,7 @@ export const arPay: Record<string, string> = {
   "Sessions approved or attendance changed after those months were approved.":
     "حصص اعتُمدت أو حضور تغيّر بعد اعتماد تلك الشهور.",
   "Approved {a} · now {b}": "المعتمد {a} · الآن {b}",
+  "{amount} already settled": "سُوّي منها {amount} من قبل",
   "{n} late sessions": "{n} حصص اعتُمدت متأخرًا",
   "{n} attendance changes": "{n} تعديل حضور",
   Sessions: "الحصص",

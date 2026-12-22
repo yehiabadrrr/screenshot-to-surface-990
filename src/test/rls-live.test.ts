@@ -1320,7 +1320,11 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
             month: target.month,
             expectedDuePiastres: due,
           });
-        const approved = toStatement(await approve());
+        // The same approval sent four times at once (a retry crossing its first attempt): saved once, and every one of
+        // them gets the saved statement.
+        const sent = await Promise.all([approve(), approve(), approve(), approve()]);
+        const approved = toStatement(sent[0]);
+        for (const s of sent) expect(toStatement(s).approvedAt).toBe(approved.approvedAt);
         expect(approved.status).toBe("approved");
         expect(approved.figures.due).toBe(due);
         expect(approved.approvedByName).toBe(label("accountant", "A"));
@@ -1341,8 +1345,9 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
               date: today,
               month: target.month,
             });
-          const [p1, p2] = await Promise.all([pay(), pay()]);
-          expect(p2.id).toBe(p1.id);
+          // The full amount four times at once, one key: one payout, never "more than what remains".
+          const paid = await Promise.all([pay(), pay(), pay(), pay()]);
+          expect(new Set(paid.map((p) => p.id))).toEqual(new Set([pkey]));
         }
         await expect(
           money.recordTeacherPayout(owner.client, {
@@ -1464,6 +1469,37 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
         .not("teacher_id", "is", null);
       expect((otherTeacherLines.data ?? []).every((r) => r.teacher_id === A.teacherId)).toBe(true);
     }, 120_000);
+
+    it("time away is written by the database only, and read by the owner, the accountant and the teacher", async () => {
+      const { owner, accountant, teacher, assistant, front_desk } = A.people;
+      for (const p of [owner, accountant, teacher]) {
+        const { error } = await untyped(p).from("teacher_leave_periods").select("id").limit(1);
+        expect(error).toBeNull();
+      }
+      for (const p of [assistant, front_desk, B.people.owner, B.people.teacher]) {
+        const r = await untyped(p)
+          .from("teacher_leave_periods")
+          .select("id")
+          .eq("center_id", A.centerId);
+        expect(r.error !== null || (r.data ?? []).length === 0).toBe(true);
+      }
+      const written = await untyped(owner).from("teacher_leave_periods").insert({
+        center_id: A.centerId,
+        teacher_id: A.teacherId,
+        left_on: today,
+        returned_on: today,
+      });
+      expect(written.error).not.toBeNull();
+      for (const fn of ["teacher_away", "class_month_teacher"]) {
+        const args =
+          fn === "teacher_away"
+            ? { p_teacher: A.teacherId, p_month: today }
+            : { p_class: A.classId, p_month: today };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { error } = await (owner.client as any).rpc(fn, args);
+        expect(error, `${fn} is not callable by clients`).not.toBeNull();
+      }
+    }, 60_000);
 
     it("a teacher's week lists only their own sessions; other roles have no week", async () => {
       const from = new Date(Date.parse(`${today}T12:00:00Z`) - 6 * 86_400_000)

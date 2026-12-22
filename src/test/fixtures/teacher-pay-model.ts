@@ -41,6 +41,7 @@ export function initialState(c: PayCase, today: string): PayState {
       branchId: t.branch === undefined ? branches[0]! : t.branch,
       active: !t.leftOn,
       leftOn: t.leftOn ?? null,
+      away: t.away ?? [],
     })),
     rules: c.teachers.flatMap((t) =>
       t.rules.map((r, i) => ({

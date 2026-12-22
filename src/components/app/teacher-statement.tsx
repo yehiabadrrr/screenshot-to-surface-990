@@ -214,13 +214,15 @@ export function StatementDetails({
               <li key={l.month} className="px-5 py-2.5 text-sm">
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-medium">{monthLong(l.month, lang)}</span>
-                  <Money value={l.now - l.approved} signed />
+                  <Money value={l.now - l.approved - l.alreadyCarried} signed />
                 </div>
                 <div className="mt-0.5 text-meta text-muted-foreground">
                   {t("Approved {a} · now {b}", {
                     a: formatMoney(l.approved, lang),
                     b: formatMoney(l.now, lang),
                   })}
+                  {l.alreadyCarried !== 0 &&
+                    ` · ${t("{amount} already settled", { amount: formatMoney(l.alreadyCarried, lang) })}`}
                   {l.lateSessions.length > 0 &&
                     ` · ${t("{n} late sessions", { n: fmtNum(l.lateSessions.length, lang) })}`}
                   {l.amendments > 0 &&

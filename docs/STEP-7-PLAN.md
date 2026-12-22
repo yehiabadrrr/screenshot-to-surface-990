@@ -274,6 +274,24 @@ written.
    (not the Demo Center) has ledger entries. **If one does, I stop: a full backup is required first.** Otherwise I
    ask for your yes before `db push` to production, then merge, and you publish in Lovable.
 
+## Changes after the review (approved 22 December 2026)
+
+Migration `20261222193000_step7_review_fixes.sql` (the first one was already on the test project, so it fixes forward).
+
+1. **Coming back after leaving.** The leaving date is kept and the return date recorded (`teacher_leave_periods`,
+   written by the database when a teacher is reactivated). Fixed monthly pay counts the months of leaving and
+   returning, and nothing for the whole months between.
+2. **Collections in a month without an approved session** go to the teacher of the class's nearest approved session,
+   counted in days from the month (the earlier one when two are as near), not to the class's current teacher. A class
+   that never had an approved session: its teacher. If a nearer session is approved later, the money moves to its
+   teacher: the first teacher's next statement gives it back, so it is never paid twice.
+3. **"Changes to earlier months"** lists a month only while something of it is not settled. Each line is now −
+   approved − already settled, and the lines add up to the statement's late changes.
+4. **A retry that crosses its first attempt** gets the saved approval or payout, not a refusal. The approve and
+   payout buttons wait while a pay write of that teacher is saving and until the new figures are read.
+5. **Speed:** a statement goes over the teacher's earlier months at most twice, instead of up to five times. Storing
+   each month's figure, so that they are not computed again at all, comes after the release.
+
 ## Out of scope
 
 - recording refunds from a screen (today only a direct insert);

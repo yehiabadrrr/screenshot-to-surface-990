@@ -5,7 +5,7 @@
 -- Run with `supabase test db` (pgTAP). Also runs in `npm test` on PGlite (src/test/pgtap.test.ts).
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(120);
+select plan(168);
 
 -- ----------------------------------------------------------------------------------------------------
 -- 1. hand-calculated month (November 2026)
@@ -955,8 +955,10 @@ select throws_ok($$ insert into public.teacher_pay_rules (center_id, teacher_id,
 select throws_ok($$ select public.approve_teacher_statement('530faa42-8e75-4cf1-8480-d5d5ea227c4e', '236f98ce-dac1-4ef6-81ff-4ff3c74bebf2', '2026-10-01'::date, 23000) $$, '55000', null, '8. approval locks a month; late changes go to the next statement · late changes to October · approve T 2026-10-01 at 23000');
 select is((select jsonb_build_object('status', m.status, 'sessions_held', m.sessions_held, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('5c0a371a-2b9f-4ef3-8aa8-9fd1711035e9', '236f98ce-dac1-4ef6-81ff-4ff3c74bebf2') m where m.month = '2026-10-01'::date), '{"status":"approved","sessions_held":2,"due_piastres":23000}'::jsonb::text, '8. approval locks a month; late changes go to the next statement · late changes to October · T 2026-10-01');
 select is((select jsonb_build_object('status', m.status, 'sessions_held', m.sessions_held, 'base_payable_piastres', m.base_payable_piastres, 'late_changes_piastres', m.late_changes_piastres, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('5c0a371a-2b9f-4ef3-8aa8-9fd1711035e9', '236f98ce-dac1-4ef6-81ff-4ff3c74bebf2') m where m.month = '2026-11-01'::date), '{"status":"open","sessions_held":1,"base_payable_piastres":10000,"late_changes_piastres":10000,"due_piastres":20000}'::jsonb::text, '8. approval locks a month; late changes go to the next statement · late changes to October · T 2026-11-01');
+select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement('236f98ce-dac1-4ef6-81ff-4ff3c74bebf2', '2026-11-01'::date)->'lines'->'late') l), '[{"month":"2026-10-01","approved":20000,"carried":0,"now":30000}]'::jsonb::text, '8. approval locks a month; late changes go to the next statement · late changes to October · T 2026-11-01 · changes to earlier months');
 select is((select jsonb_build_object('status', m.status, 'present_students', m.present_students, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('5c0a371a-2b9f-4ef3-8aa8-9fd1711035e9', 'c2eba6ac-1355-4383-8fb8-2c5e4976d7dd') m where m.month = '2026-10-01'::date), '{"status":"approved","present_students":5,"due_piastres":5000}'::jsonb::text, '8. approval locks a month; late changes go to the next statement · late changes to October · T2 2026-10-01');
 select is((select jsonb_build_object('status', m.status, 'base_payable_piastres', m.base_payable_piastres, 'late_changes_piastres', m.late_changes_piastres, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('5c0a371a-2b9f-4ef3-8aa8-9fd1711035e9', 'c2eba6ac-1355-4383-8fb8-2c5e4976d7dd') m where m.month = '2026-11-01'::date), '{"status":"open","base_payable_piastres":0,"late_changes_piastres":-2000,"due_piastres":-2000}'::jsonb::text, '8. approval locks a month; late changes go to the next statement · late changes to October · T2 2026-11-01');
+select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement('c2eba6ac-1355-4383-8fb8-2c5e4976d7dd', '2026-11-01'::date)->'lines'->'late') l), '[{"month":"2026-10-01","approved":5000,"carried":0,"now":3000}]'::jsonb::text, '8. approval locks a month; late changes go to the next statement · late changes to October · T2 2026-11-01 · changes to earlier months');
 reset role;
 
 -- November approved with its late changes
@@ -965,6 +967,7 @@ set local role authenticated;
 select lives_ok($$ select public.approve_teacher_statement('dce25107-cf6a-4e5a-86f3-b5b30fa798b0', '236f98ce-dac1-4ef6-81ff-4ff3c74bebf2', '2026-11-01'::date, 20000) $$, '8. approval locks a month; late changes go to the next statement · November approved with its late changes · approve T 2026-11-01 at 20000');
 select throws_ok($$ select public.record_teacher_adjustment('c8b94da7-d3f1-451c-8117-e81af2ae0f81', '5c0a371a-2b9f-4ef3-8aa8-9fd1711035e9', '236f98ce-dac1-4ef6-81ff-4ff3c74bebf2', '2026-11-01'::date, 'deduction', 500, 'Test deduction') $$, '55000', null, '8. approval locks a month; late changes go to the next statement · November approved with its late changes · deduction 500 for T 2026-11-01');
 select is((select jsonb_build_object('status', m.status, 'base_payable_piastres', m.base_payable_piastres, 'late_changes_piastres', m.late_changes_piastres, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('5c0a371a-2b9f-4ef3-8aa8-9fd1711035e9', '236f98ce-dac1-4ef6-81ff-4ff3c74bebf2') m where m.month = '2026-11-01'::date), '{"status":"approved","base_payable_piastres":10000,"late_changes_piastres":10000,"due_piastres":20000}'::jsonb::text, '8. approval locks a month; late changes go to the next statement · November approved with its late changes · T 2026-11-01');
+select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement('236f98ce-dac1-4ef6-81ff-4ff3c74bebf2', '2026-11-01'::date)->'lines'->'late') l), '[{"month":"2026-10-01","approved":20000,"carried":0,"now":30000}]'::jsonb::text, '8. approval locks a month; late changes go to the next statement · November approved with its late changes · T 2026-11-01 · changes to earlier months');
 select is_empty($$ select 1 from public.teacher_pay_months('5c0a371a-2b9f-4ef3-8aa8-9fd1711035e9', '236f98ce-dac1-4ef6-81ff-4ff3c74bebf2') m where m.month = '2026-12-01'::date $$, '8. approval locks a month; late changes go to the next statement · November approved with its late changes · T 2026-12-01');
 reset role;
 
@@ -977,6 +980,7 @@ update public.sessions set status = 'approved', approved_at = now() where id = '
 select set_config('request.jwt.claims', '{"sub":"dbdfa9b1-326d-443e-8a54-8a1b9e9ae4ba","role":"authenticated"}', true);
 set local role authenticated;
 select is((select jsonb_build_object('status', m.status, 'base_payable_piastres', m.base_payable_piastres, 'late_changes_piastres', m.late_changes_piastres, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('5c0a371a-2b9f-4ef3-8aa8-9fd1711035e9', '236f98ce-dac1-4ef6-81ff-4ff3c74bebf2') m where m.month = '2026-12-01'::date), '{"status":"open","base_payable_piastres":0,"late_changes_piastres":10000,"due_piastres":10000}'::jsonb::text, '8. approval locks a month; late changes go to the next statement · one more October session after November is approved · T 2026-12-01');
+select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement('236f98ce-dac1-4ef6-81ff-4ff3c74bebf2', '2026-12-01'::date)->'lines'->'late') l), '[{"month":"2026-10-01","approved":20000,"carried":10000,"now":40000}]'::jsonb::text, '8. approval locks a month; late changes go to the next statement · one more October session after November is approved · T 2026-12-01 · changes to earlier months');
 reset role;
 
 -- ----------------------------------------------------------------------------------------------------
@@ -1100,6 +1104,240 @@ select lives_ok($$ insert into public.teacher_pay_rules (center_id, teacher_id, 
 select lives_ok($$ insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount_piastres, percent, effective_from) values ('fc8ae9fe-eb39-45b3-89ae-4663370a40be', '05e5fc82-5888-42df-88f4-b4124599494a', 'per_session', 16000, null, date_trunc('month', public.cairo_today())::date) $$, '10. pay rules are versions; past months keep their rule · new versions start this month at the earliest · T rule from @month');
 select is((select jsonb_build_object('base_payable_piastres', m.base_payable_piastres)::text from public.teacher_pay_months('fc8ae9fe-eb39-45b3-89ae-4663370a40be', '05e5fc82-5888-42df-88f4-b4124599494a') m where m.month = '2026-09-01'::date), '{"base_payable_piastres":10000}'::jsonb::text, '10. pay rules are versions; past months keep their rule · new versions start this month at the earliest · T 2026-09-01');
 select is((select jsonb_build_object('base_payable_piastres', m.base_payable_piastres)::text from public.teacher_pay_months('fc8ae9fe-eb39-45b3-89ae-4663370a40be', '05e5fc82-5888-42df-88f4-b4124599494a') m where m.month = '2026-10-01'::date), '{"base_payable_piastres":24000}'::jsonb::text, '10. pay rules are versions; past months keep their rule · new versions start this month at the earliest · T 2026-10-01');
+reset role;
+
+-- ----------------------------------------------------------------------------------------------------
+-- 11. a change to an earlier month is listed once
+-- ----------------------------------------------------------------------------------------------------
+select set_config('request.jwt.claims', '{"sub":"3b47b879-f6a7-449b-8f3a-133eef1de40b","role":"authenticated"}', true);
+select set_config('markazly.history_load', 'on', true);
+select set_config('markazly.skip_auto_invoice', 'on', true);
+insert into auth.users (id, email, email_confirmed_at) values ('3b47b879-f6a7-449b-8f3a-133eef1de40b', 'pay-owner-11@test.local', now());
+insert into public.centers (id, name) values ('07ac1324-c186-4d0b-83ec-eda69532c3c2', 'Pay case 11');
+insert into public.branches (id, center_id, name) values
+  ('c6ecab76-2577-41a4-8cff-a1cdef61ff6e', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'Main');
+insert into public.memberships (center_id, user_id, role) values ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '3b47b879-f6a7-449b-8f3a-133eef1de40b', 'owner');
+insert into public.teachers (id, center_id, branch_id, name, subject, active, left_on) values
+  ('2f6d6243-706d-4799-828e-07e4e57adfd3', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'c6ecab76-2577-41a4-8cff-a1cdef61ff6e', 'Teacher T', 'Math', true, null);
+insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount_piastres, percent, effective_from) values ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '2f6d6243-706d-4799-828e-07e4e57adfd3', 'per_present_student', 1000, null, '2026-01-01');
+insert into public.classes (id, center_id, branch_id, teacher_id, name, subject, grade, rule_kind, fee_piastres) values
+  ('bce43dfd-6950-4aa2-843b-508a1556b02c', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'c6ecab76-2577-41a4-8cff-a1cdef61ff6e', '2f6d6243-706d-4799-828e-07e4e57adfd3', 'Class K', 'Math', 'Grade', 'monthly', 0);
+insert into public.students (id, center_id, branch_id, name, phone, grade) values
+  ('98b2334d-77ad-4784-8c44-e621e6f62d9e', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'c6ecab76-2577-41a4-8cff-a1cdef61ff6e', 'Student K-1', '01000011001', 'Grade'),
+  ('d4336ded-ca94-4c03-802f-f4cd85610d75', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'c6ecab76-2577-41a4-8cff-a1cdef61ff6e', 'Student K-2', '01000011002', 'Grade'),
+  ('7d3acbf2-0da3-4260-8afc-cb8f08f05be4', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'c6ecab76-2577-41a4-8cff-a1cdef61ff6e', 'Student K-3', '01000011003', 'Grade'),
+  ('6eb46c85-5a0f-4d19-825f-cb196142378f', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'c6ecab76-2577-41a4-8cff-a1cdef61ff6e', 'Student K-4', '01000011004', 'Grade'),
+  ('f3f08849-770a-49d1-842f-c3ca3c50776e', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'c6ecab76-2577-41a4-8cff-a1cdef61ff6e', 'Student K-5', '01000011005', 'Grade');
+insert into public.enrollments (id, center_id, student_id, class_id) values
+  ('6f04fd14-f088-419c-824a-71c7f28665bc', '07ac1324-c186-4d0b-83ec-eda69532c3c2', '98b2334d-77ad-4784-8c44-e621e6f62d9e', 'bce43dfd-6950-4aa2-843b-508a1556b02c'),
+  ('e594c9bf-7f56-47a8-86aa-23f988a5d2f9', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'd4336ded-ca94-4c03-802f-f4cd85610d75', 'bce43dfd-6950-4aa2-843b-508a1556b02c'),
+  ('7fe55f38-82b8-4f3d-83cb-ab13a9726923', '07ac1324-c186-4d0b-83ec-eda69532c3c2', '7d3acbf2-0da3-4260-8afc-cb8f08f05be4', 'bce43dfd-6950-4aa2-843b-508a1556b02c'),
+  ('cb0f8028-6e61-4775-8c90-4a1411f693f0', '07ac1324-c186-4d0b-83ec-eda69532c3c2', '6eb46c85-5a0f-4d19-825f-cb196142378f', 'bce43dfd-6950-4aa2-843b-508a1556b02c'),
+  ('ebe41151-f87e-4e90-8720-525e6a95196b', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'f3f08849-770a-49d1-842f-c3ca3c50776e', 'bce43dfd-6950-4aa2-843b-508a1556b02c');
+select set_config('markazly.skip_auto_invoice', 'off', true);
+select set_config('markazly.history_load', 'off', true);
+
+-- August approved, then a student marked absent
+insert into public.sessions (id, center_id, class_id, session_date, teacher_id) values ('6f6c8690-e62f-4842-8623-850fbef2a140', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'bce43dfd-6950-4aa2-843b-508a1556b02c', '2026-08-05', null);
+insert into public.attendance (center_id, session_id, student_id, enrollment_id, status) values
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '6f6c8690-e62f-4842-8623-850fbef2a140', '98b2334d-77ad-4784-8c44-e621e6f62d9e', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '6f6c8690-e62f-4842-8623-850fbef2a140', 'd4336ded-ca94-4c03-802f-f4cd85610d75', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '6f6c8690-e62f-4842-8623-850fbef2a140', '7d3acbf2-0da3-4260-8afc-cb8f08f05be4', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '6f6c8690-e62f-4842-8623-850fbef2a140', '6eb46c85-5a0f-4d19-825f-cb196142378f', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '6f6c8690-e62f-4842-8623-850fbef2a140', 'f3f08849-770a-49d1-842f-c3ca3c50776e', null, 'absent');
+update public.sessions set status = 'approved', approved_at = now() where id = '6f6c8690-e62f-4842-8623-850fbef2a140';
+insert into public.sessions (id, center_id, class_id, session_date, teacher_id) values ('1c816efa-664f-4270-8dc9-34ab05653ee1', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'bce43dfd-6950-4aa2-843b-508a1556b02c', '2026-09-05', null);
+insert into public.attendance (center_id, session_id, student_id, enrollment_id, status) values
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '1c816efa-664f-4270-8dc9-34ab05653ee1', '98b2334d-77ad-4784-8c44-e621e6f62d9e', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '1c816efa-664f-4270-8dc9-34ab05653ee1', 'd4336ded-ca94-4c03-802f-f4cd85610d75', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '1c816efa-664f-4270-8dc9-34ab05653ee1', '7d3acbf2-0da3-4260-8afc-cb8f08f05be4', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '1c816efa-664f-4270-8dc9-34ab05653ee1', '6eb46c85-5a0f-4d19-825f-cb196142378f', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', '1c816efa-664f-4270-8dc9-34ab05653ee1', 'f3f08849-770a-49d1-842f-c3ca3c50776e', null, 'absent');
+update public.sessions set status = 'approved', approved_at = now() where id = '1c816efa-664f-4270-8dc9-34ab05653ee1';
+insert into public.sessions (id, center_id, class_id, session_date, teacher_id) values ('ac933d04-ecdb-4472-897e-23a00562589b', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'bce43dfd-6950-4aa2-843b-508a1556b02c', '2026-10-05', null);
+insert into public.attendance (center_id, session_id, student_id, enrollment_id, status) values
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', 'ac933d04-ecdb-4472-897e-23a00562589b', '98b2334d-77ad-4784-8c44-e621e6f62d9e', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', 'ac933d04-ecdb-4472-897e-23a00562589b', 'd4336ded-ca94-4c03-802f-f4cd85610d75', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', 'ac933d04-ecdb-4472-897e-23a00562589b', '7d3acbf2-0da3-4260-8afc-cb8f08f05be4', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', 'ac933d04-ecdb-4472-897e-23a00562589b', '6eb46c85-5a0f-4d19-825f-cb196142378f', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', 'ac933d04-ecdb-4472-897e-23a00562589b', 'f3f08849-770a-49d1-842f-c3ca3c50776e', null, 'absent');
+update public.sessions set status = 'approved', approved_at = now() where id = 'ac933d04-ecdb-4472-897e-23a00562589b';
+insert into public.sessions (id, center_id, class_id, session_date, teacher_id) values ('e549e106-dde5-46a7-8c5c-dcf43432157f', '07ac1324-c186-4d0b-83ec-eda69532c3c2', 'bce43dfd-6950-4aa2-843b-508a1556b02c', '2026-11-05', null);
+insert into public.attendance (center_id, session_id, student_id, enrollment_id, status) values
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', 'e549e106-dde5-46a7-8c5c-dcf43432157f', '98b2334d-77ad-4784-8c44-e621e6f62d9e', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', 'e549e106-dde5-46a7-8c5c-dcf43432157f', 'd4336ded-ca94-4c03-802f-f4cd85610d75', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', 'e549e106-dde5-46a7-8c5c-dcf43432157f', '7d3acbf2-0da3-4260-8afc-cb8f08f05be4', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', 'e549e106-dde5-46a7-8c5c-dcf43432157f', '6eb46c85-5a0f-4d19-825f-cb196142378f', null, 'present'),
+  ('07ac1324-c186-4d0b-83ec-eda69532c3c2', 'e549e106-dde5-46a7-8c5c-dcf43432157f', 'f3f08849-770a-49d1-842f-c3ca3c50776e', null, 'absent');
+update public.sessions set status = 'approved', approved_at = now() where id = 'e549e106-dde5-46a7-8c5c-dcf43432157f';
+select set_config('request.jwt.claims', '{"sub":"3b47b879-f6a7-449b-8f3a-133eef1de40b","role":"authenticated"}', true);
+set local role authenticated;
+select lives_ok($$ select public.approve_teacher_statement('6ef49f9e-e277-4474-8eff-23779e6e43d8', '2f6d6243-706d-4799-828e-07e4e57adfd3', '2026-08-01'::date, 4000) $$, '11. a change to an earlier month is listed once · August approved, then a student marked absent · approve T 2026-08-01 at 4000');
+select is((select jsonb_build_object('base_payable_piastres', m.base_payable_piastres, 'late_changes_piastres', m.late_changes_piastres)::text from public.teacher_pay_months('07ac1324-c186-4d0b-83ec-eda69532c3c2', '2f6d6243-706d-4799-828e-07e4e57adfd3') m where m.month = '2026-09-01'::date), '{"base_payable_piastres":4000,"late_changes_piastres":0}'::jsonb::text, '11. a change to an earlier month is listed once · August approved, then a student marked absent · T 2026-09-01');
+select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement('2f6d6243-706d-4799-828e-07e4e57adfd3', '2026-09-01'::date)->'lines'->'late') l), '[]'::jsonb::text, '11. a change to an earlier month is listed once · August approved, then a student marked absent · T 2026-09-01 · changes to earlier months');
+reset role;
+
+-- September carries it
+select set_config('markazly.amending', 'on', true);
+update public.attendance set status = 'absent' where session_id = '6f6c8690-e62f-4842-8623-850fbef2a140' and student_id in ('6eb46c85-5a0f-4d19-825f-cb196142378f');
+select set_config('markazly.amending', 'off', true);
+select set_config('request.jwt.claims', '{"sub":"3b47b879-f6a7-449b-8f3a-133eef1de40b","role":"authenticated"}', true);
+set local role authenticated;
+select lives_ok($$ select public.approve_teacher_statement('b6f478a9-029f-456c-82de-508658f6a8db', '2f6d6243-706d-4799-828e-07e4e57adfd3', '2026-09-01'::date, 3000) $$, '11. a change to an earlier month is listed once · September carries it · approve T 2026-09-01 at 3000');
+select is((select jsonb_build_object('status', m.status, 'base_payable_piastres', m.base_payable_piastres, 'late_changes_piastres', m.late_changes_piastres, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('07ac1324-c186-4d0b-83ec-eda69532c3c2', '2f6d6243-706d-4799-828e-07e4e57adfd3') m where m.month = '2026-09-01'::date), '{"status":"approved","base_payable_piastres":4000,"late_changes_piastres":-1000,"due_piastres":3000}'::jsonb::text, '11. a change to an earlier month is listed once · September carries it · T 2026-09-01');
+select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement('2f6d6243-706d-4799-828e-07e4e57adfd3', '2026-09-01'::date)->'lines'->'late') l), '[{"month":"2026-08-01","approved":4000,"carried":0,"now":3000}]'::jsonb::text, '11. a change to an earlier month is listed once · September carries it · T 2026-09-01 · changes to earlier months');
+select is((select jsonb_build_object('status', m.status, 'base_payable_piastres', m.base_payable_piastres, 'late_changes_piastres', m.late_changes_piastres, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('07ac1324-c186-4d0b-83ec-eda69532c3c2', '2f6d6243-706d-4799-828e-07e4e57adfd3') m where m.month = '2026-10-01'::date), '{"status":"open","base_payable_piastres":4000,"late_changes_piastres":0,"due_piastres":4000}'::jsonb::text, '11. a change to an earlier month is listed once · September carries it · T 2026-10-01');
+select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement('2f6d6243-706d-4799-828e-07e4e57adfd3', '2026-10-01'::date)->'lines'->'late') l), '[]'::jsonb::text, '11. a change to an earlier month is listed once · September carries it · T 2026-10-01 · changes to earlier months');
+reset role;
+
+-- October is approved with nothing to list
+select set_config('request.jwt.claims', '{"sub":"3b47b879-f6a7-449b-8f3a-133eef1de40b","role":"authenticated"}', true);
+set local role authenticated;
+select lives_ok($$ select public.approve_teacher_statement('da010bd8-c18e-4a5c-8a00-20601b0cdafc', '2f6d6243-706d-4799-828e-07e4e57adfd3', '2026-10-01'::date, 4000) $$, '11. a change to an earlier month is listed once · October is approved with nothing to list · approve T 2026-10-01 at 4000');
+select is((select jsonb_build_object('status', m.status, 'late_changes_piastres', m.late_changes_piastres)::text from public.teacher_pay_months('07ac1324-c186-4d0b-83ec-eda69532c3c2', '2f6d6243-706d-4799-828e-07e4e57adfd3') m where m.month = '2026-10-01'::date), '{"status":"approved","late_changes_piastres":0}'::jsonb::text, '11. a change to an earlier month is listed once · October is approved with nothing to list · T 2026-10-01');
+select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement('2f6d6243-706d-4799-828e-07e4e57adfd3', '2026-10-01'::date)->'lines'->'late') l), '[]'::jsonb::text, '11. a change to an earlier month is listed once · October is approved with nothing to list · T 2026-10-01 · changes to earlier months');
+select is((select jsonb_build_object('status', m.status, 'late_changes_piastres', m.late_changes_piastres)::text from public.teacher_pay_months('07ac1324-c186-4d0b-83ec-eda69532c3c2', '2f6d6243-706d-4799-828e-07e4e57adfd3') m where m.month = '2026-11-01'::date), '{"status":"open","late_changes_piastres":0}'::jsonb::text, '11. a change to an earlier month is listed once · October is approved with nothing to list · T 2026-11-01');
+select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement('2f6d6243-706d-4799-828e-07e4e57adfd3', '2026-11-01'::date)->'lines'->'late') l), '[]'::jsonb::text, '11. a change to an earlier month is listed once · October is approved with nothing to list · T 2026-11-01 · changes to earlier months');
+reset role;
+
+-- the absent student is marked present
+select set_config('markazly.amending', 'on', true);
+update public.attendance set status = 'present' where session_id = '6f6c8690-e62f-4842-8623-850fbef2a140' and student_id in ('f3f08849-770a-49d1-842f-c3ca3c50776e');
+select set_config('markazly.amending', 'off', true);
+select set_config('request.jwt.claims', '{"sub":"3b47b879-f6a7-449b-8f3a-133eef1de40b","role":"authenticated"}', true);
+set local role authenticated;
+select is((select jsonb_build_object('status', m.status, 'base_payable_piastres', m.base_payable_piastres, 'late_changes_piastres', m.late_changes_piastres, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('07ac1324-c186-4d0b-83ec-eda69532c3c2', '2f6d6243-706d-4799-828e-07e4e57adfd3') m where m.month = '2026-11-01'::date), '{"status":"open","base_payable_piastres":4000,"late_changes_piastres":1000,"due_piastres":5000}'::jsonb::text, '11. a change to an earlier month is listed once · the absent student is marked present · T 2026-11-01');
+select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement('2f6d6243-706d-4799-828e-07e4e57adfd3', '2026-11-01'::date)->'lines'->'late') l), '[{"month":"2026-08-01","approved":4000,"carried":-1000,"now":4000}]'::jsonb::text, '11. a change to an earlier month is listed once · the absent student is marked present · T 2026-11-01 · changes to earlier months');
+reset role;
+
+-- ----------------------------------------------------------------------------------------------------
+-- 12. collections in a month without sessions follow the nearest approved session
+-- ----------------------------------------------------------------------------------------------------
+select set_config('request.jwt.claims', '{"sub":"6a8347cd-89d9-4161-8aeb-4e69d9516c86","role":"authenticated"}', true);
+select set_config('markazly.history_load', 'on', true);
+select set_config('markazly.skip_auto_invoice', 'on', true);
+insert into auth.users (id, email, email_confirmed_at) values ('6a8347cd-89d9-4161-8aeb-4e69d9516c86', 'pay-owner-12@test.local', now());
+insert into public.centers (id, name) values ('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'Pay case 12');
+insert into public.branches (id, center_id, name) values
+  ('03c0b1ec-10c9-4805-8a45-13c5810a538f', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'Main');
+insert into public.memberships (center_id, user_id, role) values ('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '6a8347cd-89d9-4161-8aeb-4e69d9516c86', 'owner');
+insert into public.teachers (id, center_id, branch_id, name, subject, active, left_on) values
+  ('fdab2086-fd80-4a1d-87b0-23faa0f22208', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '03c0b1ec-10c9-4805-8a45-13c5810a538f', 'Teacher A', 'Math', true, null),
+  ('10c70f53-b67c-45ea-8e8e-ca0936428d0c', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '03c0b1ec-10c9-4805-8a45-13c5810a538f', 'Teacher B', 'Math', true, null);
+insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount_piastres, percent, effective_from) values ('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'fdab2086-fd80-4a1d-87b0-23faa0f22208', 'percentage', null, 50, '2026-01-01');
+insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount_piastres, percent, effective_from) values ('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '10c70f53-b67c-45ea-8e8e-ca0936428d0c', 'percentage', null, 40, '2026-01-01');
+insert into public.classes (id, center_id, branch_id, teacher_id, name, subject, grade, rule_kind, fee_piastres) values
+  ('297c0576-8bd9-47bd-8e57-d8e2a07408f2', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '03c0b1ec-10c9-4805-8a45-13c5810a538f', 'fdab2086-fd80-4a1d-87b0-23faa0f22208', 'Class K', 'Math', 'Grade', 'monthly', 0),
+  ('0d2b40ed-c6bd-4cd2-8eeb-db6699f1917c', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '03c0b1ec-10c9-4805-8a45-13c5810a538f', 'fdab2086-fd80-4a1d-87b0-23faa0f22208', 'Class N', 'Math', 'Grade', 'monthly', 0);
+insert into public.students (id, center_id, branch_id, name, phone, grade) values
+  ('f8e0a07e-c3f0-49a5-8db6-7b2bc2ad48b4', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '03c0b1ec-10c9-4805-8a45-13c5810a538f', 'Student K-1', '01000012001', 'Grade'),
+  ('a2862209-17e8-42c6-810a-8f255414339c', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '03c0b1ec-10c9-4805-8a45-13c5810a538f', 'Student K-2', '01000012002', 'Grade'),
+  ('bfb4e134-4b41-4a30-83de-9abb371daff6', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '03c0b1ec-10c9-4805-8a45-13c5810a538f', 'Student N-1', '01000012003', 'Grade');
+insert into public.enrollments (id, center_id, student_id, class_id) values
+  ('50da2acf-5892-48e9-8330-bc41282a7adc', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'f8e0a07e-c3f0-49a5-8db6-7b2bc2ad48b4', '297c0576-8bd9-47bd-8e57-d8e2a07408f2'),
+  ('5c28f8fb-4ac7-4fd1-8c21-833ad9989db3', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'a2862209-17e8-42c6-810a-8f255414339c', '297c0576-8bd9-47bd-8e57-d8e2a07408f2'),
+  ('9492d3fc-bce3-491d-840d-ba17db458486', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'bfb4e134-4b41-4a30-83de-9abb371daff6', '0d2b40ed-c6bd-4cd2-8eeb-db6699f1917c');
+select set_config('markazly.skip_auto_invoice', 'off', true);
+select set_config('markazly.history_load', 'off', true);
+
+-- October paid without a session; A taught on 28 September
+insert into public.sessions (id, center_id, class_id, session_date, teacher_id) values ('44b57928-6dff-47eb-831d-ee54b973d57b', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '297c0576-8bd9-47bd-8e57-d8e2a07408f2', '2026-09-28', null);
+insert into public.attendance (center_id, session_id, student_id, enrollment_id, status) values
+  ('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '44b57928-6dff-47eb-831d-ee54b973d57b', 'f8e0a07e-c3f0-49a5-8db6-7b2bc2ad48b4', null, 'present'),
+  ('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '44b57928-6dff-47eb-831d-ee54b973d57b', 'a2862209-17e8-42c6-810a-8f255414339c', null, 'present');
+update public.sessions set status = 'approved', approved_at = now() where id = '44b57928-6dff-47eb-831d-ee54b973d57b';
+insert into public.ledger_entries (id, center_id, type, student_id, class_id, branch_id, business_date, amount_piastres, method, reason) values ('7568243f-b343-4b62-80e0-59114816cafa', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'payment', 'f8e0a07e-c3f0-49a5-8db6-7b2bc2ad48b4', '297c0576-8bd9-47bd-8e57-d8e2a07408f2', '03c0b1ec-10c9-4805-8a45-13c5810a538f', '2026-10-05', 40000, 'cash', null);
+insert into public.ledger_entries (id, center_id, type, student_id, class_id, branch_id, business_date, amount_piastres, method, reason) values ('da32d6d0-7027-4421-8cb9-f11c493d2111', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'payment', 'a2862209-17e8-42c6-810a-8f255414339c', '297c0576-8bd9-47bd-8e57-d8e2a07408f2', '03c0b1ec-10c9-4805-8a45-13c5810a538f', '2026-10-12', 20000, 'cash', null);
+select set_config('request.jwt.claims', '{"sub":"6a8347cd-89d9-4161-8aeb-4e69d9516c86","role":"authenticated"}', true);
+set local role authenticated;
+select is((select jsonb_build_object('sessions_held', m.sessions_held, 'collections_piastres', m.collections_piastres, 'base_payable_piastres', m.base_payable_piastres)::text from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'fdab2086-fd80-4a1d-87b0-23faa0f22208') m where m.month = '2026-09-01'::date), '{"sessions_held":1,"collections_piastres":0,"base_payable_piastres":0}'::jsonb::text, '12. collections in a month without sessions follow the nearest approved session · October paid without a session; A taught on 28 September · A 2026-09-01');
+select is((select jsonb_build_object('sessions_held', m.sessions_held, 'collections_piastres', m.collections_piastres, 'base_payable_piastres', m.base_payable_piastres)::text from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'fdab2086-fd80-4a1d-87b0-23faa0f22208') m where m.month = '2026-10-01'::date), '{"sessions_held":0,"collections_piastres":60000,"base_payable_piastres":30000}'::jsonb::text, '12. collections in a month without sessions follow the nearest approved session · October paid without a session; A taught on 28 September · A 2026-10-01');
+select is_empty($$ select 1 from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '10c70f53-b67c-45ea-8e8e-ca0936428d0c') m where m.month = '2026-10-01'::date $$, '12. collections in a month without sessions follow the nearest approved session · October paid without a session; A taught on 28 September · B 2026-10-01');
+reset role;
+
+-- the class moves to B: October stays with A
+select set_config('request.jwt.claims', '{"sub":"6a8347cd-89d9-4161-8aeb-4e69d9516c86","role":"authenticated"}', true);
+set local role authenticated;
+select lives_ok($$ update public.classes set teacher_id = '10c70f53-b67c-45ea-8e8e-ca0936428d0c' where id = '297c0576-8bd9-47bd-8e57-d8e2a07408f2' $$, '12. collections in a month without sessions follow the nearest approved session · the class moves to B: October stays with A · K moves to B');
+select lives_ok($$ select public.approve_teacher_statement('76e07492-1f8a-4de0-84e0-bce9fa21abaf', 'fdab2086-fd80-4a1d-87b0-23faa0f22208', '2026-09-01'::date, 0) $$, '12. collections in a month without sessions follow the nearest approved session · the class moves to B: October stays with A · approve A 2026-09-01 at 0');
+select lives_ok($$ select public.approve_teacher_statement('f93741ac-a99f-47d5-87b5-ca6e1fb749ef', 'fdab2086-fd80-4a1d-87b0-23faa0f22208', '2026-10-01'::date, 30000) $$, '12. collections in a month without sessions follow the nearest approved session · the class moves to B: October stays with A · approve A 2026-10-01 at 30000');
+select is((select jsonb_build_object('status', m.status, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'fdab2086-fd80-4a1d-87b0-23faa0f22208') m where m.month = '2026-10-01'::date), '{"status":"approved","due_piastres":30000}'::jsonb::text, '12. collections in a month without sessions follow the nearest approved session · the class moves to B: October stays with A · A 2026-10-01');
+select is_empty($$ select 1 from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'fdab2086-fd80-4a1d-87b0-23faa0f22208') m where m.month = '2026-11-01'::date $$, '12. collections in a month without sessions follow the nearest approved session · the class moves to B: October stays with A · A 2026-11-01');
+select is_empty($$ select 1 from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '10c70f53-b67c-45ea-8e8e-ca0936428d0c') m where m.month = '2026-10-01'::date $$, '12. collections in a month without sessions follow the nearest approved session · the class moves to B: October stays with A · B 2026-10-01');
+reset role;
+
+-- B's first session, as near as A's last
+insert into public.sessions (id, center_id, class_id, session_date, teacher_id) values ('d654590c-3c08-4060-8aea-ec6307664f75', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '297c0576-8bd9-47bd-8e57-d8e2a07408f2', '2026-11-03', null);
+insert into public.attendance (center_id, session_id, student_id, enrollment_id, status) values
+  ('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'd654590c-3c08-4060-8aea-ec6307664f75', 'f8e0a07e-c3f0-49a5-8db6-7b2bc2ad48b4', null, 'present'),
+  ('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'd654590c-3c08-4060-8aea-ec6307664f75', 'a2862209-17e8-42c6-810a-8f255414339c', null, 'present');
+update public.sessions set status = 'approved', approved_at = now() where id = 'd654590c-3c08-4060-8aea-ec6307664f75';
+select set_config('request.jwt.claims', '{"sub":"6a8347cd-89d9-4161-8aeb-4e69d9516c86","role":"authenticated"}', true);
+set local role authenticated;
+select is_empty($$ select 1 from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'fdab2086-fd80-4a1d-87b0-23faa0f22208') m where m.month = '2026-11-01'::date $$, '12. collections in a month without sessions follow the nearest approved session · B''s first session, as near as A''s last · A 2026-11-01');
+select is_empty($$ select 1 from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '10c70f53-b67c-45ea-8e8e-ca0936428d0c') m where m.month = '2026-10-01'::date $$, '12. collections in a month without sessions follow the nearest approved session · B''s first session, as near as A''s last · B 2026-10-01');
+select is((select jsonb_build_object('sessions_held', m.sessions_held, 'collections_piastres', m.collections_piastres, 'base_payable_piastres', m.base_payable_piastres)::text from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '10c70f53-b67c-45ea-8e8e-ca0936428d0c') m where m.month = '2026-11-01'::date), '{"sessions_held":1,"collections_piastres":0,"base_payable_piastres":0}'::jsonb::text, '12. collections in a month without sessions follow the nearest approved session · B''s first session, as near as A''s last · B 2026-11-01');
+reset role;
+
+-- a nearer session of B's is approved
+insert into public.sessions (id, center_id, class_id, session_date, teacher_id) values ('9f1b951a-58f7-4ef2-8c84-8a273069bb0c', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '297c0576-8bd9-47bd-8e57-d8e2a07408f2', '2026-11-01', null);
+insert into public.attendance (center_id, session_id, student_id, enrollment_id, status) values
+  ('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '9f1b951a-58f7-4ef2-8c84-8a273069bb0c', 'f8e0a07e-c3f0-49a5-8db6-7b2bc2ad48b4', null, 'present'),
+  ('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '9f1b951a-58f7-4ef2-8c84-8a273069bb0c', 'a2862209-17e8-42c6-810a-8f255414339c', null, 'present');
+update public.sessions set status = 'approved', approved_at = now() where id = '9f1b951a-58f7-4ef2-8c84-8a273069bb0c';
+select set_config('request.jwt.claims', '{"sub":"6a8347cd-89d9-4161-8aeb-4e69d9516c86","role":"authenticated"}', true);
+set local role authenticated;
+select is((select jsonb_build_object('status', m.status, 'base_payable_piastres', m.base_payable_piastres, 'late_changes_piastres', m.late_changes_piastres, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'fdab2086-fd80-4a1d-87b0-23faa0f22208') m where m.month = '2026-11-01'::date), '{"status":"open","base_payable_piastres":0,"late_changes_piastres":-30000,"due_piastres":-30000}'::jsonb::text, '12. collections in a month without sessions follow the nearest approved session · a nearer session of B''s is approved · A 2026-11-01');
+select is((select coalesce(jsonb_agg(jsonb_build_object('month', l->'month', 'approved', l->'approved_piastres', 'carried', l->'already_carried_piastres', 'now', l->'now_piastres') order by l->>'month'), '[]')::text from jsonb_array_elements(public.teacher_statement('fdab2086-fd80-4a1d-87b0-23faa0f22208', '2026-11-01'::date)->'lines'->'late') l), '[{"month":"2026-10-01","approved":30000,"carried":0,"now":0}]'::jsonb::text, '12. collections in a month without sessions follow the nearest approved session · a nearer session of B''s is approved · A 2026-11-01 · changes to earlier months');
+select is((select jsonb_build_object('status', m.status, 'collections_piastres', m.collections_piastres, 'base_payable_piastres', m.base_payable_piastres)::text from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '10c70f53-b67c-45ea-8e8e-ca0936428d0c') m where m.month = '2026-10-01'::date), '{"status":"open","collections_piastres":60000,"base_payable_piastres":24000}'::jsonb::text, '12. collections in a month without sessions follow the nearest approved session · a nearer session of B''s is approved · B 2026-10-01');
+reset role;
+
+-- a class that never had a session: its teacher
+insert into public.ledger_entries (id, center_id, type, student_id, class_id, branch_id, business_date, amount_piastres, method, reason) values ('cfe0337b-4a27-4796-8c1a-0857104f0da4', 'b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'payment', 'bfb4e134-4b41-4a30-83de-9abb371daff6', '0d2b40ed-c6bd-4cd2-8eeb-db6699f1917c', '03c0b1ec-10c9-4805-8a45-13c5810a538f', '2026-11-05', 10000, 'cash', null);
+select set_config('request.jwt.claims', '{"sub":"6a8347cd-89d9-4161-8aeb-4e69d9516c86","role":"authenticated"}', true);
+set local role authenticated;
+select is((select jsonb_build_object('collections_piastres', m.collections_piastres, 'base_payable_piastres', m.base_payable_piastres, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', 'fdab2086-fd80-4a1d-87b0-23faa0f22208') m where m.month = '2026-11-01'::date), '{"collections_piastres":10000,"base_payable_piastres":5000,"due_piastres":-25000}'::jsonb::text, '12. collections in a month without sessions follow the nearest approved session · a class that never had a session: its teacher · A 2026-11-01');
+select is((select jsonb_build_object('collections_piastres', m.collections_piastres, 'base_payable_piastres', m.base_payable_piastres)::text from public.teacher_pay_months('b5518c2b-c0d3-407e-8ecb-d0e9a51fc9ff', '10c70f53-b67c-45ea-8e8e-ca0936428d0c') m where m.month = '2026-11-01'::date), '{"collections_piastres":0,"base_payable_piastres":0}'::jsonb::text, '12. collections in a month without sessions follow the nearest approved session · a class that never had a session: its teacher · B 2026-11-01');
+reset role;
+
+-- ----------------------------------------------------------------------------------------------------
+-- 13. fixed monthly, away and back: nothing for the months away
+-- ----------------------------------------------------------------------------------------------------
+select set_config('request.jwt.claims', '{"sub":"1ff33743-9c5d-41af-84e2-c8c12f4bbd1e","role":"authenticated"}', true);
+select set_config('markazly.history_load', 'on', true);
+select set_config('markazly.skip_auto_invoice', 'on', true);
+insert into auth.users (id, email, email_confirmed_at) values ('1ff33743-9c5d-41af-84e2-c8c12f4bbd1e', 'pay-owner-13@test.local', now());
+insert into public.centers (id, name) values ('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', 'Pay case 13');
+insert into public.branches (id, center_id, name) values
+  ('770ad26d-f433-42a9-80d7-4d9a918661ac', '786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', 'Main');
+insert into public.memberships (center_id, user_id, role) values ('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '1ff33743-9c5d-41af-84e2-c8c12f4bbd1e', 'owner');
+insert into public.teachers (id, center_id, branch_id, name, subject, active, left_on) values
+  ('9718769c-a0ce-426f-816e-bd7d08c28324', '786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '770ad26d-f433-42a9-80d7-4d9a918661ac', 'Teacher T', 'Math', false, '2026-10-20');
+insert into public.teacher_leave_periods (center_id, teacher_id, left_on, returned_on) values ('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '9718769c-a0ce-426f-816e-bd7d08c28324', '2026-06-10', '2026-09-05');
+insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount_piastres, percent, effective_from) values ('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '9718769c-a0ce-426f-816e-bd7d08c28324', 'fixed_monthly', 300000, null, '2026-05-01');
+select set_config('markazly.skip_auto_invoice', 'off', true);
+select set_config('markazly.history_load', 'off', true);
+
+-- the months of leaving and returning are paid, the ones between are not
+select set_config('request.jwt.claims', '{"sub":"1ff33743-9c5d-41af-84e2-c8c12f4bbd1e","role":"authenticated"}', true);
+set local role authenticated;
+select is((select jsonb_build_object('base_payable_piastres', m.base_payable_piastres)::text from public.teacher_pay_months('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '9718769c-a0ce-426f-816e-bd7d08c28324') m where m.month = '2026-05-01'::date), '{"base_payable_piastres":300000}'::jsonb::text, '13. fixed monthly, away and back: nothing for the months away · the months of leaving and returning are paid, the ones between are not · T 2026-05-01');
+select is((select jsonb_build_object('base_payable_piastres', m.base_payable_piastres)::text from public.teacher_pay_months('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '9718769c-a0ce-426f-816e-bd7d08c28324') m where m.month = '2026-06-01'::date), '{"base_payable_piastres":300000}'::jsonb::text, '13. fixed monthly, away and back: nothing for the months away · the months of leaving and returning are paid, the ones between are not · T 2026-06-01');
+select is_empty($$ select 1 from public.teacher_pay_months('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '9718769c-a0ce-426f-816e-bd7d08c28324') m where m.month = '2026-07-01'::date $$, '13. fixed monthly, away and back: nothing for the months away · the months of leaving and returning are paid, the ones between are not · T 2026-07-01');
+select is_empty($$ select 1 from public.teacher_pay_months('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '9718769c-a0ce-426f-816e-bd7d08c28324') m where m.month = '2026-08-01'::date $$, '13. fixed monthly, away and back: nothing for the months away · the months of leaving and returning are paid, the ones between are not · T 2026-08-01');
+select is((select jsonb_build_object('base_payable_piastres', m.base_payable_piastres)::text from public.teacher_pay_months('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '9718769c-a0ce-426f-816e-bd7d08c28324') m where m.month = '2026-09-01'::date), '{"base_payable_piastres":300000}'::jsonb::text, '13. fixed monthly, away and back: nothing for the months away · the months of leaving and returning are paid, the ones between are not · T 2026-09-01');
+select is((select jsonb_build_object('base_payable_piastres', m.base_payable_piastres)::text from public.teacher_pay_months('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '9718769c-a0ce-426f-816e-bd7d08c28324') m where m.month = '2026-10-01'::date), '{"base_payable_piastres":300000}'::jsonb::text, '13. fixed monthly, away and back: nothing for the months away · the months of leaving and returning are paid, the ones between are not · T 2026-10-01');
+select is_empty($$ select 1 from public.teacher_pay_months('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '9718769c-a0ce-426f-816e-bd7d08c28324') m where m.month = '2026-11-01'::date $$, '13. fixed monthly, away and back: nothing for the months away · the months of leaving and returning are paid, the ones between are not · T 2026-11-01');
+reset role;
+
+-- approved in order, without the months away
+select set_config('request.jwt.claims', '{"sub":"1ff33743-9c5d-41af-84e2-c8c12f4bbd1e","role":"authenticated"}', true);
+set local role authenticated;
+select lives_ok($$ select public.approve_teacher_statement('ea8963e6-a311-4780-819d-7886a1ca7e34', '9718769c-a0ce-426f-816e-bd7d08c28324', '2026-05-01'::date, 300000) $$, '13. fixed monthly, away and back: nothing for the months away · approved in order, without the months away · approve T 2026-05-01 at 300000');
+select lives_ok($$ select public.approve_teacher_statement('aa6a925e-b3d3-408a-8d84-1ea6cfb99645', '9718769c-a0ce-426f-816e-bd7d08c28324', '2026-06-01'::date, 300000) $$, '13. fixed monthly, away and back: nothing for the months away · approved in order, without the months away · approve T 2026-06-01 at 300000');
+select lives_ok($$ select public.approve_teacher_statement('6c29ebaa-8cca-48d8-81cc-b9ce50beaede', '9718769c-a0ce-426f-816e-bd7d08c28324', '2026-09-01'::date, 300000) $$, '13. fixed monthly, away and back: nothing for the months away · approved in order, without the months away · approve T 2026-09-01 at 300000');
+select is((select jsonb_build_object('status', m.status, 'late_changes_piastres', m.late_changes_piastres, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '9718769c-a0ce-426f-816e-bd7d08c28324') m where m.month = '2026-09-01'::date), '{"status":"approved","late_changes_piastres":0,"due_piastres":300000}'::jsonb::text, '13. fixed monthly, away and back: nothing for the months away · approved in order, without the months away · T 2026-09-01');
+select is((select jsonb_build_object('status', m.status, 'late_changes_piastres', m.late_changes_piastres, 'due_piastres', m.due_piastres)::text from public.teacher_pay_months('786f9b9a-bf3c-4257-80a9-ce2f7ae7025e', '9718769c-a0ce-426f-816e-bd7d08c28324') m where m.month = '2026-10-01'::date), '{"status":"open","late_changes_piastres":0,"due_piastres":300000}'::jsonb::text, '13. fixed monthly, away and back: nothing for the months away · approved in order, without the months away · T 2026-10-01');
 reset role;
 
 select * from finish();
