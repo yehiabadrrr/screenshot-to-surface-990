@@ -1,6 +1,17 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { GraduationCap, Phone, MapPin, BookOpen, Users, Info, Pencil, Plus } from "lucide-react";
+import {
+  GraduationCap,
+  Phone,
+  MapPin,
+  BookOpen,
+  Users,
+  Info,
+  Pencil,
+  Plus,
+  ChevronLeft,
+  FileText,
+} from "lucide-react";
 import { TeacherDialog } from "@/components/app/teacher-dialog";
 import { useCenter } from "@/lib/center-context";
 import {
@@ -11,18 +22,21 @@ import {
   EmptyState,
   tintDot,
   tintFor,
+  Money,
 } from "@/components/app/ui";
 import { Button } from "@/components/ui/button";
 import { useLedger } from "@/lib/ledger-store";
 import { useI18n } from "@/lib/i18n";
-import { fmtNum, localDays, localTime } from "@/lib/l10n";
+import { fmtNum, localDays, localTime, monthLong } from "@/lib/l10n";
+import { monthOf, usePayMonths } from "@/lib/money/hooks";
+import { todayIso } from "@/lib/ledger-store";
 import { formatMoney } from "@/lib/format";
 import { pageHead } from "@/lib/head";
 import type { CompensationModel } from "@/lib/money-engine";
 import { cn } from "@/lib/utils";
 import { splitSubjects } from "@/lib/catalog/model";
 
-export const Route = createFileRoute("/_console/teachers")({
+export const Route = createFileRoute("/_console/teachers/")({
   head: pageHead(
     "Teacher Management",
     "Teaching staff, subjects, assigned classes and pay models in Markezly.",
@@ -78,6 +92,21 @@ function Page() {
       if (s.status === "Active") for (const cid of s.classIds) m.set(cid, (m.get(cid) ?? 0) + 1);
     return m;
   }, [students]);
+  // Pay per teacher from the database (teacher_pay_months): this month so far, the month awaiting approval and
+  // what approved months still owe.
+  const payRows = usePayMonths();
+  const thisMonth = monthOf(todayIso());
+  const payOf = useMemo(() => {
+    const m = new Map<string, { now: number; waiting: string | null; owed: number }>();
+    for (const r of payRows.data ?? []) {
+      const p = m.get(r.teacherId) ?? { now: 0, waiting: null, owed: 0 };
+      if (r.month === thisMonth) p.now = r.due;
+      if (r.status === "open" && r.month < thisMonth && !p.waiting) p.waiting = r.month;
+      if (r.status === "approved") p.owed += r.remaining;
+      m.set(r.teacherId, p);
+    }
+    return m;
+  }, [payRows.data, thisMonth]);
   const subjects = new Set(scoped.flatMap((x) => splitSubjects(x.subject))).size;
   const models = scoped.reduce<Record<string, number>>((acc, x) => {
     acc[x.model.type] = (acc[x.model.type] ?? 0) + 1;
@@ -108,7 +137,7 @@ function Page() {
             <div className="font-medium">{t("Sample teachers")}</div>
             <p className="mt-0.5 text-ui text-muted-foreground">
               {t(
-                "In your own center you add teachers here, with their phone, subjects, branch and pay rule. Accrued payables appear on Finance.",
+                "In your own center you add teachers here, with their phone, subjects, branch and pay rule. Open a teacher for their monthly statement.",
               )}
             </p>
           </div>
@@ -229,6 +258,34 @@ function Page() {
                     </div>
                   </div>
 
+                  <Link
+                    to="/teachers/$id"
+                    params={{ id: x.id }}
+                    className="mt-3 flex items-center gap-3 rounded-lg border px-3 py-2.5 hover:bg-muted/50"
+                  >
+                    <FileText className="size-4 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-meta font-medium text-muted-foreground">
+                        {t("This month so far")}
+                      </div>
+                      <div className="text-ui font-medium">
+                        <Money value={payOf.get(x.id)?.now ?? 0} />
+                      </div>
+                    </div>
+                    {payOf.get(x.id)?.waiting ? (
+                      <Pill tone="warning" dot>
+                        {t("{month} awaiting approval", {
+                          month: monthLong(payOf.get(x.id)!.waiting!, lang),
+                        })}
+                      </Pill>
+                    ) : (payOf.get(x.id)?.owed ?? 0) > 0 ? (
+                      <Pill tone="warning">
+                        {t("To pay")} <Money value={payOf.get(x.id)!.owed} />
+                      </Pill>
+                    ) : null}
+                    <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
+                  </Link>
+
                   <div className="mt-4">
                     <div className="mb-2 flex items-center justify-between text-meta font-medium text-muted-foreground">
                       <span>{t("Assigned classes")}</span>
@@ -275,6 +332,12 @@ function Page() {
               <li key={r.id} className="flex items-center gap-3 px-4 py-2.5 opacity-80">
                 <Avatar name={r.name} seed={r.id} size="sm" />
                 <bdi className="min-w-0 flex-1 truncate text-sm">{r.name}</bdi>
+                <Button variant="ghost" size="sm" asChild>
+                  <Link to="/teachers/$id" params={{ id: r.id }}>
+                    <FileText />
+                    {t("Statement")}
+                  </Link>
+                </Button>
                 {canEdit && (
                   <Button variant="ghost" size="sm" onClick={() => setDialog({ id: r.id })}>
                     <Pencil />

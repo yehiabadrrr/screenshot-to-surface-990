@@ -15,7 +15,7 @@ import { LedgerProvider } from "@/lib/ledger-store";
 import { SaveQueueProvider } from "@/lib/money/save-queue";
 import { useAuth, currentSession, displayName, hasGivenName } from "@/lib/auth";
 import { DeviceGate } from "@/components/app/device-gate";
-import { canOpen, homeFor, routeOf } from "@/lib/access";
+import { canOpen, canOpenInDemo, homeFor, routeOf } from "@/lib/access";
 import { CenterProvider, useCenter, roleLabel } from "@/lib/center-context";
 import { getMyCenters } from "@/lib/api/centers";
 import { useAllStudents, errorMessage } from "@/lib/students/queries";
@@ -172,10 +172,11 @@ function NoCenter({ device }: { device: boolean }) {
 
 /** Screens follow the role (src/lib/access.ts, mirroring RLS): anything else goes to the role's home. */
 function RoleGuard({ children }: { children: ReactNode }) {
-  const { role } = useCenter();
+  const { role, center } = useCenter();
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const allowed = center.is_demo ? canOpenInDemo : canOpen;
   // Only console paths: while leaving the console (e.g. to /device) the old layout briefly sees the new path.
-  if (routeOf(path) && !canOpen(role, path)) return <Navigate to={homeFor(role)} replace />;
+  if (routeOf(path) && !allowed(role, path)) return <Navigate to={homeFor(role)} replace />;
   return <>{children}</>;
 }
 

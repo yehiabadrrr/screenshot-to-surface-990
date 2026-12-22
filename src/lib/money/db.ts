@@ -6,6 +6,12 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  PAY_ERRORS,
+  type DbOwnerReportRow,
+  type DbPayMonth,
+  type DbTeacherMoneyLine,
+} from "./pay-rows";
+import {
   LEDGER_LINE_COLUMNS,
   type AmendmentRow,
   type AttendanceRow,
@@ -42,6 +48,8 @@ export function moneyError(message: string, cause: DbError): Error {
   };
   const hit = cause?.message && known[cause.message];
   if (hit) return new Error(hit);
+  const pay = cause?.message && PAY_ERRORS.find(([re]) => re.test(cause.message!));
+  if (pay) return new Error(pay[1]);
   if (cause?.code === "42501") return new Error("You don't have permission to do that.");
   return new Error(message);
 }
@@ -160,7 +168,7 @@ export async function teacherPayables(db: Db, centerId: string, months: string[]
   const r = await db
     .from("teacher_payables_monthly")
     .select(
-      "teacher_id, month, sessions_held, present_students, collections_piastres, pay_kind, payable_piastres, paid_piastres, outstanding_piastres",
+      "teacher_id, month, status, sessions_held, present_students, collections_piastres, pay_kind, payable_piastres, due_piastres, paid_piastres, remaining_piastres, outstanding_piastres",
     )
     .eq("center_id", centerId)
     .in("month", months);
@@ -389,4 +397,129 @@ export async function amendAttendance(
     p_request: a.key,
   });
   return check(r, "Could not save the change.") as string;
+}
+
+/* ------------------------------------------------------------ teacher pay (step 7) */
+
+/** One row per teacher and month (approved months frozen, open months live). A teacher gets only their own. */
+export async function payMonths(db: Db, centerId: string, teacherId?: string) {
+  const r = await db.rpc("teacher_pay_months", {
+    p_center: centerId,
+    p_teacher: teacherId ?? null,
+  });
+  return (check(r, "Could not load teacher pay.") ?? []) as DbPayMonth[];
+}
+
+/** The statement document of one teacher and month (owner, accountant, or that teacher). */
+export async function teacherStatement(db: Db, teacherId: string, month: string) {
+  const r = await db.rpc("teacher_statement", { p_teacher: teacherId, p_month: month });
+  return check(r, "Could not load the statement.") as Record<string, unknown>;
+}
+
+export async function ownerReport(db: Db, centerId: string, month: string) {
+  const r = await db.rpc("owner_monthly_report", { p_center: centerId, p_month: month });
+  return (check(r, "Could not load the report.") ?? []) as DbOwnerReportRow[];
+}
+
+/** The signed-in teacher's weekly slots and their sessions in the 7 days from `from`. */
+export async function teacherWeek(db: Db, centerId: string, from: string) {
+  const r = await db.rpc("teacher_week", { p_center: centerId, p_from: from });
+  return check(r, "Could not load your week.") as Record<string, unknown>;
+}
+
+export type ApproveStatementWrite = {
+  key: string;
+  teacherId: string;
+  month: string;
+  expectedDuePiastres: number;
+};
+export async function approveStatement(db: Db, a: ApproveStatementWrite) {
+  const r = await db.rpc("approve_teacher_statement", {
+    p_id: a.key,
+    p_teacher: a.teacherId,
+    p_month: a.month,
+    p_expected_due_piastres: a.expectedDuePiastres,
+  });
+  return check(r, "Could not approve the statement.") as Record<string, unknown>;
+}
+
+export type TeacherPayoutWrite = {
+  key: string;
+  centerId: string;
+  teacherId: string;
+  kind: "payout" | "advance";
+  amountPiastres: number;
+  method: DbMethod;
+  date: string;
+  month?: string | undefined;
+  reference?: string | undefined;
+  note?: string | undefined;
+  reason?: string | undefined;
+};
+export async function recordTeacherPayout(db: Db, p: TeacherPayoutWrite) {
+  const r = await db.rpc("record_teacher_payout", {
+    p_id: p.key,
+    p_center: p.centerId,
+    p_teacher: p.teacherId,
+    p_kind: p.kind,
+    p_amount_piastres: p.amountPiastres,
+    p_method: p.method,
+    p_date: p.date,
+    p_month: p.month ?? null,
+    p_reference: p.reference ?? null,
+    p_note: p.note ?? null,
+    p_reason: p.reason ?? null,
+  });
+  return check(r, "Could not save the payout.") as { id: string; entry_code: string };
+}
+
+export type TeacherAdjustmentWrite = {
+  key: string;
+  centerId: string;
+  teacherId: string;
+  month: string;
+  kind: "bonus" | "deduction";
+  amountPiastres: number;
+  reason: string;
+};
+export async function recordTeacherAdjustment(db: Db, a: TeacherAdjustmentWrite) {
+  const r = await db.rpc("record_teacher_adjustment", {
+    p_id: a.key,
+    p_center: a.centerId,
+    p_teacher: a.teacherId,
+    p_month: a.month,
+    p_kind: a.kind,
+    p_amount_piastres: a.amountPiastres,
+    p_reason: a.reason,
+  });
+  return check(r, "Could not save the adjustment.") as { id: string; entry_code: string };
+}
+
+/** Reverses a teacher payout, advance or adjustment (a reversal dated today, with a reason). */
+export async function reverseEntry(db: Db, x: { key: string; entryId: string; reason: string }) {
+  const r = await db.rpc("reverse_entry", { p_id: x.key, p_entry: x.entryId, p_reason: x.reason });
+  return check(r, "Could not save the reversal.") as { id: string; entry_code: string };
+}
+
+/** Teacher payouts and adjustments recorded in a period (Finance). */
+export async function teacherMoneyLines(
+  db: Db,
+  q: { centerId: string; from: string; to: string; branchId?: string | undefined },
+) {
+  let query = db
+    .from("ledger_lines")
+    .select(
+      "id, entry_code, type, reverses_code, reverses_type, teacher_id, teacher_name, branch_name, business_date, amount_piastres, method, reference, reason, payout_month, payout_kind, adjustment_kind, created_by_name, is_reversed",
+    )
+    .eq("center_id", q.centerId)
+    .not("teacher_id", "is", null)
+    .is("student_id", null)
+    .gte("business_date", q.from)
+    .lte("business_date", q.to)
+    .order("business_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (q.branchId) query = query.eq("branch_id", q.branchId);
+  const r = await query;
+  return (check(r, "Could not load teacher payouts.") ?? []) as DbTeacherMoneyLine[];
 }

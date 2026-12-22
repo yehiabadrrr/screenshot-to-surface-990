@@ -23,7 +23,7 @@ const ZERO: Metrics & { billedStudents: number } = {
 /**
  * Every financial number on Overview and Finance comes from here: the current period, the comparison period and
  * the six-month trend, in one database call for real centers (finance_summaries) and from the in-browser engine
- * in the demo. Teacher payables come from teacher_payables_monthly. While loading, figures are zero and
+ * in the demo. Teacher dues come from teacher_payables_monthly (the demo: teacher-pay-engine.ts). While loading, figures are zero and
  * `isPending` is true; `error` is set when they could not be loaded.
  */
 export function useFinance() {
@@ -64,7 +64,10 @@ export function useFinance() {
       current,
       previous,
       series,
+      /** Teacher dues for the period's month: calculated, paid and remaining. */
       payables: pay(0),
+      payablesPaid: payables.data?.[0]?.paid ?? 0,
+      payablesRemaining: payables.data?.[0]?.remaining ?? 0,
       payablesPrev: pay(1),
       /** Payable per teacher id for the current period. */
       payablesByTeacher: payables.data?.[0]?.byTeacher ?? new Map<string, number>(),

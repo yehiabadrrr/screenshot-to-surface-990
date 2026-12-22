@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/lib/supabase/auth-middleware";
 import * as q from "@/lib/money/db";
+import { toStatement, toTeacherWeek } from "@/lib/money/pay-rows";
 
 /**
  * Money and attendance data access for real centers. Every function runs as the signed-in user through
@@ -204,3 +205,104 @@ export const amendAttendance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: unknown) => amendAttendanceInput.parse(d))
   .handler(async ({ data: d, context }) => json(await q.amendAttendance(context.supabase, d)));
+
+/* teacher pay (step 7): the database computes every figure; these only fetch and write */
+
+const month = z.string().regex(/^\d{4}-\d{2}-01$/);
+
+const getPayMonthsInput = z.object({ ...center, teacherId: uuid.optional() });
+export const getPayMonths = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getPayMonthsInput.parse(d))
+  .handler(async ({ data: d, context }) =>
+    json(await q.payMonths(context.supabase, d.centerId, d.teacherId)),
+  );
+
+const getTeacherStatementInput = z.object({ teacherId: uuid, month });
+export const getTeacherStatement = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getTeacherStatementInput.parse(d))
+  .handler(async ({ data: d, context }) =>
+    json(toStatement(await q.teacherStatement(context.supabase, d.teacherId, d.month))),
+  );
+
+const getOwnerReportInput = z.object({ ...center, month });
+export const getOwnerReport = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getOwnerReportInput.parse(d))
+  .handler(async ({ data: d, context }) =>
+    json(await q.ownerReport(context.supabase, d.centerId, d.month)),
+  );
+
+const getTeacherWeekInput = z.object({ ...center, from: day });
+export const getTeacherWeek = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getTeacherWeekInput.parse(d))
+  .handler(async ({ data: d, context }) =>
+    json(toTeacherWeek(await q.teacherWeek(context.supabase, d.centerId, d.from))),
+  );
+
+const getTeacherMoneyInput = z.object({ ...center, from: day, to: day, branchId: uuid.optional() });
+export const getTeacherMoney = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => getTeacherMoneyInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.teacherMoneyLines(context.supabase, d)));
+
+const money = z.number().int().positive().max(100_000_000_00);
+
+const approveStatementInput = z.object({
+  key: uuid,
+  teacherId: uuid,
+  month,
+  expectedDuePiastres: z.number().int().min(-100_000_000_00).max(100_000_000_00),
+});
+export const approveStatement = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => approveStatementInput.parse(d))
+  .handler(async ({ data: d, context }) =>
+    json(toStatement(await q.approveStatement(context.supabase, d))),
+  );
+
+const recordTeacherPayoutInput = z.object({
+  key: uuid,
+  ...center,
+  teacherId: uuid,
+  kind: z.enum(["payout", "advance"]),
+  amountPiastres: money,
+  method,
+  date: day,
+  month: month.optional(),
+  reference: text(60),
+  note: text(300),
+  reason: text(300),
+});
+export const recordTeacherPayout = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => recordTeacherPayoutInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.recordTeacherPayout(context.supabase, d)));
+
+const recordTeacherAdjustmentInput = z.object({
+  key: uuid,
+  ...center,
+  teacherId: uuid,
+  month,
+  kind: z.enum(["bonus", "deduction"]),
+  amountPiastres: money,
+  reason: z.string().trim().min(1).max(300),
+});
+export const recordTeacherAdjustment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => recordTeacherAdjustmentInput.parse(d))
+  .handler(async ({ data: d, context }) =>
+    json(await q.recordTeacherAdjustment(context.supabase, d)),
+  );
+
+const reverseEntryInput = z.object({
+  key: uuid,
+  entryId: uuid,
+  reason: z.string().trim().min(1).max(300),
+});
+export const reverseEntry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: unknown) => reverseEntryInput.parse(d))
+  .handler(async ({ data: d, context }) => json(await q.reverseEntry(context.supabase, d)));

@@ -70,12 +70,15 @@ import { useFinance } from "@/lib/use-finance";
 import {
   useLedgerExport,
   useLedgerPage,
+  useTeacherMoney,
   type LedgerPageQuery,
   type ViewEntry,
 } from "@/lib/money/hooks";
+import { appMethod } from "@/lib/money/rows";
+import { Skeleton } from "@/components/ui/skeleton";
 import { LoadError, SaveBadge } from "@/components/app/unsaved";
 import { egp, formatPercent } from "@/lib/format";
-import { fmtNum, noteText, shortDateL } from "@/lib/l10n";
+import { fmtNum, monthLong, noteText, shortDateL } from "@/lib/l10n";
 import { useI18n } from "@/lib/i18n";
 import { pageHead, downloadCsv } from "@/lib/head";
 import { cn } from "@/lib/utils";
@@ -459,9 +462,14 @@ function FinancePage() {
         <MiniStat
           tone="brand"
           icon={GraduationCap}
-          label={t("Teacher payables")}
+          label={t("Teacher dues")}
           value={<Money value={payables} />}
-          hint={t("Accrued this period")}
+          hint={
+            <>
+              {t("Paid")} <Money value={fin.payablesPaid} /> · {t("Remaining")}{" "}
+              <Money value={fin.payablesRemaining} />
+            </>
+          }
         />
       </div>
 
@@ -842,6 +850,8 @@ function FinancePage() {
         </div>
       </section>
 
+      <TeacherMoney />
+
       <Panel title={t("How these numbers are calculated")} icon={BookOpenText} className="mt-5">
         <FinanceDefinitions />
       </Panel>
@@ -887,5 +897,76 @@ function Operator({ icon: OIcon }: { icon: typeof Minus }) {
         <OIcon className="size-3.5" />
       </span>
     </div>
+  );
+}
+
+/** Teacher payouts, advances, bonuses and deductions recorded in the period (and their reversals). */
+function TeacherMoney() {
+  const { t, lang } = useI18n();
+  const { filter } = useLedger();
+  const lines = useTeacherMoney(filter);
+  const rows = lines.data ?? [];
+  const label = (k: string) =>
+    k === "advance"
+      ? "Advance"
+      : k === "bonus"
+        ? "Bonus"
+        : k === "deduction"
+          ? "Deduction"
+          : "Payout";
+  return (
+    <Panel
+      title={t("Teacher pay recorded")}
+      subtitle={t("Payouts, advances, bonuses and deductions in this period, each in the ledger.")}
+      className="mt-5"
+      bodyClass="px-0 pb-0"
+    >
+      <div className="px-5">
+        <LoadError error={lines.error} retry={lines.refetch} />
+      </div>
+      {lines.isPending ? (
+        <div className="px-5 pb-5">
+          <Skeleton className="h-24 w-full rounded-lg" />
+        </div>
+      ) : rows.length ? (
+        <ul className="divide-y border-t">
+          {rows.map((r) => (
+            <li key={r.id} className="flex items-start gap-3 px-5 py-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <Link
+                    to="/teachers/$id"
+                    params={{ id: r.teacherId }}
+                    search={r.month ? { month: r.month } : {}}
+                    className="font-medium hover:underline"
+                  >
+                    <bdi>{r.teacherName}</bdi>
+                  </Link>
+                  <Pill tone={r.isReversal ? "neutral" : r.kind === "deduction" ? "coral" : "teal"}>
+                    {r.isReversal
+                      ? t("Reversal of {id}", { id: r.reversesCode ?? "" })
+                      : t(label(r.kind))}
+                  </Pill>
+                  {r.reversed && <Pill tone="neutral">{t("Reversed")}</Pill>}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-meta text-muted-foreground">
+                  <LedgerCode code={r.entryCode} />
+                  <span>{shortDateL(r.date, lang)}</span>
+                  {r.month && <span>{monthLong(r.month, lang)}</span>}
+                  {r.method && <span>{t(appMethod(r.method) ?? r.method)}</span>}
+                  {r.reason && <bdi>{r.reason}</bdi>}
+                  {r.by && <bdi>{r.by}</bdi>}
+                </div>
+              </div>
+              <div className="shrink-0 text-sm num">
+                <Money value={r.isReversal ? -r.amount : r.amount} signed={r.isReversal} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState compact title={t("No teacher pay recorded in this period")} />
+      )}
+    </Panel>
   );
 }

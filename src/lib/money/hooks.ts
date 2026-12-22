@@ -16,9 +16,7 @@ import {
   computeMetrics,
   displayStatus,
   packageRemaining,
-  payableOf,
   reversedIds,
-  collectionsForClasses,
   sessionIdFor,
   type EntryType,
   type Filter,
@@ -42,8 +40,34 @@ import {
   type PeriodFigures,
   type StoredEntry,
 } from "./rows";
-import { newKey, useSaveQueue, type Job } from "./save-queue";
+import { newKey, useSaveQueue, type Job, type JobInput, type PayJobInput } from "./save-queue";
 import type { ExtraItem } from "@/lib/extras";
+import {
+  addMonth,
+  monthOf,
+  ownerMonthlyReport,
+  payMonths,
+  type OwnerReportRow,
+  type PayMonthRow,
+} from "@/lib/teacher-pay-engine";
+import {
+  applyDemoPay,
+  demoPayState,
+  demoStatement,
+  seedDemoPay,
+  useDemoPayData,
+  writeDemoPay,
+  type DemoPayWrite,
+} from "./demo-pay";
+import {
+  toPayMonth,
+  toReportRow,
+  toTeacherMoneyRow,
+  type StatementView,
+  type TeacherMoneyRow,
+  type TeacherWeekView,
+} from "./pay-rows";
+import { classWeekdays, weekdayOf } from "@/lib/schedule";
 
 export type SaveState = "saving" | "failed";
 /** An entry as a screen shows it: stored, or still in the save queue. */
@@ -426,14 +450,24 @@ export function usePeriodFigures(filters: Filter[]): Result<PeriodFigures[]> {
   return fromQuery(q);
 }
 
+/** Teacher dues for a period's month: calculated (due), paid (advance deducted + payouts) and remaining. */
+export type PayablesFigures = {
+  /** Calculated dues: each teacher's due for the month (the database's teacher_pay_months). */
+  total: number;
+  paid: number;
+  remaining: number;
+  /** Due per teacher id. */
+  byTeacher: Map<string, number>;
+};
+
 /**
- * Teacher payables accrued in each period (the database's teacher_payables_monthly, month of the period's start),
- * in total and per teacher id. Pay follows who taught each approved session.
+ * Teacher dues in each period (the month of the period's start), in total and per teacher id, for the teachers of
+ * the period's branch (their home branch). Real centers: teacher_payables_monthly; the demo: the same rules in
+ * teacher-pay-engine.ts. Pay follows who taught each approved session.
  */
-export function usePayables(
-  filters: Filter[],
-): Result<{ total: number; byTeacher: Map<string, number> }[]> {
+export function usePayables(filters: Filter[]): Result<PayablesFigures[]> {
   const s = useMoneyScope();
+  const demo = useDemoPay(s);
   const months = [...new Set(filters.map((f) => `${f.from.slice(0, 7)}-01`))];
   const q = useQuery({
     queryKey: keyOf(s, "payables", months),
@@ -442,32 +476,40 @@ export function usePayables(
     staleTime: 30_000,
   });
   const teachers = s.L.teachers;
-  const data = useMemo(() => {
+  const rows = useMemo(() => {
     if (s.local)
-      return filters.map((f) => {
-        const byTeacher = new Map<string, number>();
-        for (const t of teachers) {
-          if (f.branch !== "all" && t.branch !== f.branch) continue;
-          const ids = new Set(s.L.classes.filter((c) => c.teacherId === t.id).map((c) => c.id));
-          byTeacher.set(t.id, payableOf(t, collectionsForClasses(s.L.entries, f, ids)));
-        }
-        return { total: [...byTeacher.values()].reduce((a, b) => a + b, 0), byTeacher };
-      });
-    if (!q.data) return undefined;
+      return demo.state
+        ? demo.state.teachers.flatMap((t) =>
+            payMonths(demo.state!, t.id)
+              .filter((r) => months.includes(r.month))
+              .map((r) => ({ teacherId: t.id, month: r.month, due: r.due, paid: r.paid })),
+          )
+        : undefined;
+    return q.data?.map((r) => ({
+      teacherId: r.teacher_id,
+      month: r.month,
+      due: Number(r.due_piastres),
+      paid: Number(r.paid_piastres),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.local, demo.state, q.data, months.join()]);
+  const data = useMemo(() => {
+    if (!rows) return undefined;
     const branchOf = new Map(teachers.map((t) => [t.id, t.branch]));
     return filters.map((f) => {
       const month = `${f.from.slice(0, 7)}-01`;
       const byTeacher = new Map<string, number>();
-      for (const r of q.data)
-        if (r.month === month && (f.branch === "all" || branchOf.get(r.teacher_id) === f.branch))
-          byTeacher.set(
-            r.teacher_id,
-            (byTeacher.get(r.teacher_id) ?? 0) + Number(r.payable_piastres),
-          );
-      return { total: [...byTeacher.values()].reduce((a, b) => a + b, 0), byTeacher };
+      let paid = 0;
+      for (const r of rows)
+        if (r.month === month && (f.branch === "all" || branchOf.get(r.teacherId) === f.branch)) {
+          byTeacher.set(r.teacherId, (byTeacher.get(r.teacherId) ?? 0) + r.due);
+          paid += r.paid;
+        }
+      const total = [...byTeacher.values()].reduce((a, b) => a + b, 0);
+      return { total, paid, remaining: total - paid, byTeacher };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.local, s.L.entries, teachers, q.data, JSON.stringify(filters)]);
+  }, [rows, teachers, JSON.stringify(filters)]);
   if (s.local) return done(data!);
   return { ...fromQuery(q), data };
 }
@@ -994,3 +1036,459 @@ export function useMoneyWrites() {
     },
   };
 }
+
+/* ------------------------------------------------------------ teacher pay (step 7) */
+/*
+ * Real centers read every figure from the database (teacher_pay_months, teacher_statement, owner_monthly_report);
+ * the browser computes nothing. The Demo Center runs the same rules in src/lib/teacher-pay-engine.ts, which the
+ * shared cases prove equal to the SQL.
+ */
+
+/** The demo's pay model: its ledger and sessions, plus its own approvals, payouts and adjustments. */
+function useDemoPay(s: Scope) {
+  const data = useDemoPayData(s.centerId);
+  const { branches } = useCenter();
+  const state = useMemo(() => {
+    if (!s.local) return undefined;
+    const st = demoPayState({
+      today: s.today,
+      branches: branches.map((b) => b.name),
+      teachers: s.L.teachers,
+      classes: s.L.classes,
+      sessions: s.L.sessions,
+      entries: s.L.entries,
+      data,
+    });
+    seedDemoPay(st, data);
+    return st;
+    // data.seq changes with every demo pay write
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    s.local,
+    s.today,
+    branches,
+    s.L.teachers,
+    s.L.classes,
+    s.L.sessions,
+    s.L.entries,
+    data,
+    data.seq,
+  ]);
+  return { state, data };
+}
+
+/** Every teacher's months (or one teacher's): approved months frozen, open months live. Teachers get their own. */
+export function usePayMonths(teacherId?: string): Result<PayMonthRow[]> {
+  const s = useMoneyScope();
+  const demo = useDemoPay(s);
+  const q = useQuery({
+    queryKey: keyOf(s, "pay-months", teacherId ?? "all"),
+    enabled: !s.local,
+    queryFn: () =>
+      api
+        .getPayMonths({ data: { centerId: s.centerId, teacherId } })
+        .then((rows) => rows.map(toPayMonth)),
+    staleTime: 30_000,
+  });
+  const local = useMemo(
+    () =>
+      demo.state
+        ? demo.state.teachers
+            .filter((t) => !teacherId || t.id === teacherId)
+            .flatMap((t) => payMonths(demo.state!, t.id))
+        : undefined,
+    [demo.state, teacherId],
+  );
+  if (s.local) return done(local!);
+  return fromQuery(q);
+}
+
+/** One teacher's statement for a month (calendar month, first day). */
+export function useTeacherStatement(
+  teacherId: string | undefined,
+  month: string,
+): Result<StatementView> & { refreshing: boolean } {
+  const s = useMoneyScope();
+  const demo = useDemoPay(s);
+  const { center } = useCenter();
+  const q = useQuery({
+    queryKey: keyOf(s, "statement", teacherId, month),
+    enabled: !s.local && !!teacherId,
+    queryFn: () => api.getTeacherStatement({ data: { teacherId: teacherId!, month } }),
+    staleTime: 30_000,
+  });
+  const local = useMemo(() => {
+    if (!demo.state || !teacherId) return undefined;
+    try {
+      return demoStatement(
+        demo.state,
+        demo.data,
+        teacherId,
+        month,
+        center.name,
+        s.L.teacherById(teacherId)?.phone || null,
+      );
+    } catch {
+      return undefined;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demo.state, demo.data, teacherId, month, center.name]);
+  if (s.local)
+    return local
+      ? { ...done(local), refreshing: false }
+      : {
+          ...done(undefined),
+          isError: true,
+          error: new Error("Statement not found"),
+          refreshing: false,
+        };
+  return { ...fromQuery(q), refreshing: q.isFetching };
+}
+
+/** The owner's monthly report: one row per branch, a row for teachers without a branch (if any), and the total. */
+export function useOwnerReport(month: string): Result<OwnerReportRow[]> {
+  const s = useMoneyScope();
+  const demo = useDemoPay(s);
+  const q = useQuery({
+    queryKey: keyOf(s, "owner-report", month),
+    enabled: !s.local,
+    queryFn: () =>
+      api
+        .getOwnerReport({ data: { centerId: s.centerId, month } })
+        .then((rows) => rows.map(toReportRow)),
+    staleTime: 30_000,
+  });
+  const local = useMemo(
+    () => (demo.state ? ownerMonthlyReport(demo.state, month) : undefined),
+    [demo.state, month],
+  );
+  if (s.local) return done(local!);
+  return fromQuery(q);
+}
+
+const addDaysIso = (date: string, n: number) => {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+/** "4:30 PM" → "16:30" (the demo's sample class times). */
+const clock = (t: string) => {
+  const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec(t.trim());
+  if (!m) return t;
+  let h = Number(m[1]) % 12;
+  if (m[3]?.toUpperCase() === "PM") h += 12;
+  if (!m[3]) h = Number(m[1]);
+  return `${String(h).padStart(2, "0")}:${m[2]}`;
+};
+
+/**
+ * "My week": the signed-in teacher's weekly slots and their sessions in the 7 days from `from`. In the demo there is
+ * no signed-in teacher: `demoTeacherId` picks whose week to show.
+ */
+export function useTeacherWeek(from: string, demoTeacherId?: string): Result<TeacherWeekView> {
+  const s = useMoneyScope();
+  const demo = useDemoPay(s);
+  const q = useQuery({
+    queryKey: keyOf(s, "teacher-week", from),
+    enabled: !s.local,
+    queryFn: () => api.getTeacherWeek({ data: { centerId: s.centerId, from } }),
+    staleTime: 30_000,
+  });
+  const local = useMemo((): TeacherWeekView | undefined => {
+    if (!demo.state) return undefined;
+    const t = demo.state.teachers.find((x) => x.id === demoTeacherId) ?? demo.state.teachers[0];
+    if (!t) return { teacher: null, slots: [], sessions: [] };
+    const to = addDaysIso(from, 6);
+    const own = s.L.classes.filter((c) => c.teacherId === t.id);
+    const cls = new Map(demo.state.classes.map((c) => [c.id, c]));
+    return {
+      teacher: { id: t.id, name: t.name },
+      slots: own
+        .flatMap((c) =>
+          classWeekdays(c.days).map((weekday) => ({
+            classId: c.id,
+            classCode: c.id,
+            className: c.name,
+            branchName: c.branch || null,
+            weekday,
+            start: clock(c.time),
+            durationMinutes: 90,
+          })),
+        )
+        .sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start)),
+      sessions: demo.state.sessions
+        .filter((x) => x.teacherId === t.id && x.date >= from && x.date <= to)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((x) => ({
+          sessionId: x.id,
+          date: x.date,
+          classCode: cls.get(x.classId)?.code ?? x.classId,
+          className: cls.get(x.classId)?.name ?? "",
+          status: x.status,
+          present: x.present,
+          substitute: cls.get(x.classId)?.teacherId !== x.teacherId,
+        })),
+    };
+  }, [demo.state, from, demoTeacherId, s.L.classes]);
+  if (s.local) return done(local!);
+  return fromQuery(q);
+}
+
+/** Teacher payouts, advances and adjustments recorded in a period (Finance), newest first. */
+export function useTeacherMoney(filter: Filter): Result<TeacherMoneyRow[]> {
+  const s = useMoneyScope();
+  const demo = useDemoPay(s);
+  const branchId = s.branchId(filter.branch);
+  const q = useQuery({
+    queryKey: keyOf(s, "teacher-money", filter.from, filter.to, branchId ?? "all"),
+    enabled: !s.local && (filter.branch === "all" || !!branchId),
+    queryFn: () =>
+      api
+        .getTeacherMoney({
+          data: { centerId: s.centerId, from: filter.from, to: filter.to, branchId },
+        })
+        .then((rows) => rows.map(toTeacherMoneyRow)),
+    staleTime: 30_000,
+  });
+  const local = useMemo(() => {
+    const st = demo.state;
+    if (!st) return undefined;
+    const name = new Map(st.teachers.map((t) => [t.id, t.name]));
+    const byId = new Map(st.entries.map((e) => [e.id, e]));
+    const reversed = new Set(st.entries.map((e) => e.reverses).filter(Boolean));
+    return st.entries
+      .filter((e) => {
+        const o = e.type === "reversal" ? byId.get(e.reverses ?? "") : e;
+        return (
+          (o?.type === "teacher_payout" || o?.type === "teacher_adjustment") &&
+          e.date >= filter.from &&
+          e.date <= filter.to &&
+          (filter.branch === "all" || e.branchId === filter.branch)
+        );
+      })
+      .map((e): TeacherMoneyRow => {
+        const o = e.type === "reversal" ? byId.get(e.reverses ?? "")! : e;
+        return {
+          id: e.id,
+          entryCode: e.id,
+          kind: o.adjustmentKind ?? o.payoutKind ?? "payout",
+          isReversal: e.type === "reversal",
+          reversesCode: e.type === "reversal" ? o.id : null,
+          teacherId: o.teacherId ?? "",
+          teacherName: name.get(o.teacherId ?? "") ?? "",
+          branchName: e.branchId,
+          date: e.date,
+          amount: e.amount,
+          method: e.method ?? null,
+          reference: null,
+          reason: e.reason ?? null,
+          month: o.payoutMonth ?? null,
+          by: demo.data.by[e.id] ?? null,
+          reversed: reversed.has(e.id),
+        };
+      })
+      .reverse();
+  }, [demo.state, demo.data, filter.from, filter.to, filter.branch]);
+  if (s.local) return done(local!);
+  return fromQuery(q);
+}
+
+const isPayJob = (i: JobInput): i is PayJobInput =>
+  i.kind === "teacherPayout" ||
+  i.kind === "teacherAdjustment" ||
+  i.kind === "approveStatement" ||
+  i.kind === "reverseTeacherEntry";
+
+/** Pay writes still in the save queue (or failed), for the statement's "saving" rows. */
+export function usePayJobs(teacherId: string | undefined) {
+  const { jobs, retry, discard } = useSaveQueue();
+  return {
+    jobs: jobs.filter(
+      (j): j is Job & { input: PayJobInput } =>
+        isPayJob(j.input) && j.input.teacherUuid === teacherId,
+    ),
+    retry,
+    discard,
+  };
+}
+
+/**
+ * Whether approving and paying wait: a pay write of this teacher is still saving, or the statement on screen is being
+ * read again after one. Until then the figures are the old ones, and a second tap would send a second approval or
+ * payout that the database refuses. A failed write does not hold: it stays listed with Retry and Discard.
+ */
+export function usePayHold(teacherId: string | undefined, refreshing: boolean) {
+  const { jobs } = usePayJobs(teacherId);
+  return refreshing || jobs.some((j) => j.state === "saving");
+}
+
+/**
+ * Teacher pay writes. Real centers: one idempotency key per form submission, through the save queue (shown at once,
+ * saved in the background). Demo: checked by the engine and applied at once.
+ */
+export function usePayWrites() {
+  const s = useMoneyScope();
+  const { enqueue } = useSaveQueue();
+  const demo = useDemoPay(s);
+  const by = s.L.currentUser.name;
+  const demoWrite = (w: DemoPayWrite) => {
+    const st = demo.state;
+    if (!st) throw new Error("Still loading. Try again in a moment.");
+    let id = "";
+    writeDemoPay(s.centerId, (d) => {
+      id = applyDemoPay({ ...st, entries: [...st.entries], statements: [...st.statements] }, d, w);
+    });
+    return id;
+  };
+  const positive = (amount: number) => {
+    if (!Number.isInteger(amount) || amount <= 0)
+      throw new Error("Enter an amount greater than zero.");
+  };
+  return {
+    local: s.local,
+    /** Approves (and locks) a month. `expectedDue`: the due amount the preview showed. */
+    approve(
+      t: { teacherId: string; teacherName: string },
+      month: string,
+      expectedDue: number,
+      key?: string,
+    ) {
+      if (s.local)
+        return void demoWrite({
+          kind: "approve",
+          teacherId: t.teacherId,
+          month,
+          expectedDue,
+          by,
+        });
+      enqueue(
+        {
+          kind: "approveStatement",
+          teacherUuid: t.teacherId,
+          teacherName: t.teacherName,
+          month,
+          expectedDue,
+        },
+        key,
+      );
+    },
+    /** A payout settling an approved month, or an advance (with a reason) before approval. */
+    payout(
+      p: {
+        teacherId: string;
+        teacherName: string;
+        kind: "payout" | "advance";
+        amount: number;
+        method: Method;
+        date: string;
+        month?: string | undefined;
+        reference?: string | undefined;
+        reason?: string | undefined;
+      },
+      key?: string,
+    ) {
+      positive(p.amount);
+      if (p.date > s.today) throw new Error("An entry cannot be dated in the future.");
+      if (p.kind === "advance" && !p.reason?.trim()) throw new Error("A reason is required.");
+      if (s.local)
+        return void demoWrite({
+          kind: "payout",
+          teacherId: p.teacherId,
+          payoutKind: p.kind,
+          amount: p.amount,
+          method: DB_METHOD[p.method],
+          date: p.date,
+          month: p.month,
+          reason: p.reason?.trim(),
+          by,
+        });
+      enqueue(
+        {
+          kind: "teacherPayout",
+          teacherUuid: p.teacherId,
+          teacherName: p.teacherName,
+          payoutKind: p.kind,
+          amount: p.amount,
+          method: p.method,
+          date: p.date,
+          month: p.kind === "payout" ? p.month : undefined,
+          reference: p.reference?.trim() || undefined,
+          reason: p.reason?.trim() || undefined,
+        },
+        key,
+      );
+    },
+    /** A bonus or deduction in an open month, with a reason. */
+    adjust(
+      a: {
+        teacherId: string;
+        teacherName: string;
+        kind: "bonus" | "deduction";
+        month: string;
+        amount: number;
+        reason: string;
+      },
+      key?: string,
+    ) {
+      positive(a.amount);
+      if (!a.reason.trim()) throw new Error("A reason is required.");
+      if (s.local)
+        return void demoWrite({
+          kind: "adjustment",
+          teacherId: a.teacherId,
+          adjustmentKind: a.kind,
+          month: a.month,
+          amount: a.amount,
+          reason: a.reason.trim(),
+          by,
+        });
+      enqueue(
+        {
+          kind: "teacherAdjustment",
+          teacherUuid: a.teacherId,
+          teacherName: a.teacherName,
+          adjustmentKind: a.kind,
+          month: a.month,
+          amount: a.amount,
+          reason: a.reason.trim(),
+        },
+        key,
+      );
+    },
+    /** Reverses a payout, advance or adjustment: a reversal dated today, with a reason. */
+    reverse(
+      e: {
+        teacherId: string;
+        teacherName: string;
+        entryId: string;
+        entryCode: string;
+        amount: number;
+      },
+      reason: string,
+      key?: string,
+    ) {
+      if (!reason.trim()) throw new Error("A reason is required.");
+      if (s.local) return void demoWrite({ kind: "reverse", entryId: e.entryId, reason, by });
+      enqueue(
+        {
+          kind: "reverseTeacherEntry",
+          teacherUuid: e.teacherId,
+          teacherName: e.teacherName,
+          entryUuid: e.entryId,
+          entryCode: e.entryCode,
+          amount: e.amount,
+          reason: reason.trim(),
+        },
+        key,
+      );
+    },
+  };
+}
+
+/** Calendar months for the pay screens: `count` months ending with this Cairo month, newest first. */
+export function payMonthChoices(today: string, count = 12) {
+  const out: string[] = [];
+  for (let m = monthOf(today), i = 0; i < count; i++, m = addMonth(m, -1)) out.push(m);
+  return out;
+}
+export { monthOf, addMonth, weekdayOf };

@@ -21,7 +21,9 @@ insert into public.teachers (id, center_id, branch_id, name, subject, phone) val
   ('d3e00000-0000-4000-8001-000000000112', 'd3e00000-0000-4000-8000-000000000001', 'd3e00000-0000-4000-8000-000000000103', 'Ingy Wahba', 'English', '01543373008')
 on conflict (id) do nothing;
 
-insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount_piastres, percent, effective_from) values
+-- Each demo teacher's first pay-rule version (pay rules are versions since step 7: never inserted twice).
+insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount_piastres, percent, effective_from)
+select v.center_id::uuid, v.teacher_id::uuid, v.kind, v.amount_piastres::bigint, v.percent::numeric, v.effective_from::date from (values
   ('d3e00000-0000-4000-8000-000000000001', 'd3e00000-0000-4000-8001-000000000101', 'percentage', null, 40, '2026-01-01'),
   ('d3e00000-0000-4000-8000-000000000001', 'd3e00000-0000-4000-8001-000000000102', 'percentage', null, 35, '2026-01-01'),
   ('d3e00000-0000-4000-8000-000000000001', 'd3e00000-0000-4000-8001-000000000103', 'per_present_student', 4500, null, '2026-01-01'),
@@ -34,7 +36,8 @@ insert into public.teacher_pay_rules (center_id, teacher_id, kind, amount_piastr
   ('d3e00000-0000-4000-8000-000000000001', 'd3e00000-0000-4000-8001-000000000110', 'per_session', 55000, null, '2026-01-01'),
   ('d3e00000-0000-4000-8000-000000000001', 'd3e00000-0000-4000-8001-000000000111', 'per_present_student', 3000, null, '2026-01-01'),
   ('d3e00000-0000-4000-8000-000000000001', 'd3e00000-0000-4000-8001-000000000112', 'fixed_monthly', 950000, null, '2026-01-01')
-on conflict (teacher_id, effective_from) do nothing;
+) v(center_id, teacher_id, kind, amount_piastres, percent, effective_from)
+where not exists (select 1 from public.teacher_pay_rules r where r.teacher_id = v.teacher_id::uuid);
 
 insert into public.classes (id, center_id, branch_id, teacher_id, class_code, name, subject, grade, kind, capacity,
   rule_kind, fee_piastres, session_rate_piastres, charge_no_show, package_sessions, package_price_piastres,

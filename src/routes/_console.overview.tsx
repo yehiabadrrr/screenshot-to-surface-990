@@ -491,9 +491,14 @@ function RevenuePanel({ className }: { className?: string }) {
           }
         />
         <MiniStat
-          label={t("Teacher payables")}
+          label={t("Teacher dues")}
           value={<Money value={f.payables} />}
-          hint={t("Accrued · settlement not tracked")}
+          hint={
+            <Link to="/teachers" className="hover:text-foreground hover:underline">
+              {t("Paid")} <Money value={f.payablesPaid} /> · {t("Remaining")}{" "}
+              <Money value={f.payablesRemaining} />
+            </Link>
+          }
         />
         <MiniStat
           label={t("Reversed")}

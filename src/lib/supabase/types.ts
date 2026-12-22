@@ -167,6 +167,8 @@ export type TeacherTableRow = {
   subject: string;
   phone: string | null;
   active: boolean;
+  /** The teacher's last day (set when deactivated); fixed monthly pay stops after that month. */
+  left_on: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -178,6 +180,8 @@ export type TeacherPayRuleRow = {
   amount_piastres: number | null;
   percent: number | null;
   effective_from: string;
+  /** 1, 2, … per teacher (step 7): versions are never edited; the latest effective one is in force. */
+  version: number;
   created_at: string;
 };
 /** A teacher with the pay rule in force today, as the catalog layer returns it (src/lib/api/catalog.ts). */
@@ -254,8 +258,8 @@ export type Database = {
       teachers: Table<TeacherTableRow, Partial<TeacherTableRow>, Partial<TeacherTableRow>>;
       teacher_pay_rules: Table<
         TeacherPayRuleRow,
-        Partial<TeacherPayRuleRow>,
-        Partial<Pick<TeacherPayRuleRow, "kind" | "amount_piastres" | "percent">>
+        Omit<Partial<TeacherPayRuleRow>, "version">,
+        never
       >;
       classes: Table<ClassRow, Partial<ClassRow>, Partial<ClassRow>>;
       class_schedules: Table<ScheduleRow, Partial<ScheduleRow>, Partial<ScheduleRow>>;

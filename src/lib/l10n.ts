@@ -1,6 +1,7 @@
 import type { Lang } from "./i18n";
 import { egp, formatNumber, formatPercent } from "./format";
 import type { BillingRule, Outcome } from "./money-engine";
+import { BUSINESS_TIME_ZONE } from "./business-date";
 
 type T = (k: string, v?: Record<string, string | number>) => string;
 
@@ -19,10 +20,11 @@ export const longDate = (date: string, lang: Lang) =>
     month: "long",
     timeZone: "UTC",
   });
+/** A business date ("2026-12-21") as is; a timestamp (an approval time) as its Cairo calendar date. */
 export const shortDateL = (iso: string, lang: Lang) =>
   new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString(
     lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB",
-    { day: "numeric", month: "short", timeZone: "UTC" },
+    { day: "numeric", month: "short", timeZone: iso.length === 10 ? "UTC" : BUSINESS_TIME_ZONE },
   );
 export const timeOfDay = (iso: string, lang: Lang) =>
   new Date(iso).toLocaleString(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", {
@@ -98,6 +100,18 @@ export const monthShort = (ym: string, lang: Lang) =>
     month: "short",
     timeZone: "UTC",
   });
+/** A calendar month ("2026-11-01" or "2026-11") as "November 2026" / "نوفمبر 2026". */
+/**
+ * Wraps text from data (a name) in invisible Unicode isolates before it goes into a translated sentence, so a
+ * Latin name inside Arabic (or the reverse) keeps its own order and does not scramble the sentence around it.
+ */
+export const isolate = (s: string) => `\u2068${s}\u2069`;
+
+export const monthLong = (month: string, lang: Lang) =>
+  new Date(`${month.slice(0, 7)}-15T00:00:00Z`).toLocaleDateString(
+    lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB",
+    { month: "long", year: "numeric", timeZone: "UTC" },
+  );
 /** Compact axis label for a piastres value: 12k / ١٢ ألف (thousands of pounds). */
 export const kAxis = (v: number, lang: Lang) =>
   lang === "ar" ? `${fmtNum(Math.round(v / 100_000), lang)} ألف` : `${Math.round(v / 100_000)}k`;

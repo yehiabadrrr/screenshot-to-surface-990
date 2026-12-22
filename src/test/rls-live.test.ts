@@ -18,6 +18,7 @@ import type { Database, MembershipRole, StaffRole } from "@/lib/supabase/types";
 import { saveClassInput, saveTeacherInput } from "@/lib/catalog/schema";
 import { writeClass, writeTeacher } from "@/lib/catalog/writes";
 import * as money from "@/lib/money/db";
+import { toStatement } from "@/lib/money/pay-rows";
 
 const env = { ...loadEnv("test", process.cwd(), ""), ...process.env } as Record<
   string,
@@ -1167,6 +1168,449 @@ describe.skipIf(!configured)("live Supabase RLS: two centers, one user per role"
         "receipts",
       ).map((r) => r.receipt_no as number);
       expect(new Set(all).size).toBe(all.length);
+    }, 60_000);
+  });
+
+  describe("teacher pay (step 7)", () => {
+    // The payable is computed and checked on PGlite (pgTAP 09 and 10); here the real Supabase shows who may read and
+    // write teacher pay, and that an approved month stays as approved. Every write uses a fresh request key; the
+    // ledger is append-only, so each run adds its own entries and approves at most one more month.
+    /** Tables the hand-written Database type does not list (teacher_statements, ledger): read untyped. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const untyped = (p: Person) => p.client as unknown as SupabaseClient<any, "public", any>;
+    let today: string;
+    let thisMonth: string;
+    let otherTeacherId: string;
+    const num = (v: unknown) => Number(v ?? 0);
+    const monthsOf = async (db: Client) => money.payMonths(db, A.centerId, A.teacherId);
+    beforeAll(async () => {
+      const db = A.people.owner.client;
+      today = must(await db.rpc("cairo_today"), "cairo_today") as string;
+      thisMonth = `${today.slice(0, 7)}-01`;
+      otherTeacherId = must(
+        await db
+          .from("teachers")
+          .select("id")
+          .eq("center_id", A.centerId)
+          .eq("name", "RLS Other teacher A")
+          .single(),
+        "other teacher",
+      ).id;
+    }, 60_000);
+
+    it("a teacher reads only their own statement; front desk, assistants and the other center read none", async () => {
+      const { owner, accountant, teacher, assistant, front_desk } = A.people;
+      for (const p of [owner, accountant, teacher]) {
+        const st = toStatement(await money.teacherStatement(p.client, A.teacherId, thisMonth));
+        expect(st.teacher.id).toBe(A.teacherId);
+        expect(st.month).toBe(thisMonth);
+      }
+      await expect(
+        money.teacherStatement(teacher.client, otherTeacherId, thisMonth),
+      ).rejects.toThrow();
+      for (const p of [assistant, front_desk, B.people.owner, B.people.teacher])
+        await expect(money.teacherStatement(p.client, A.teacherId, thisMonth)).rejects.toThrow();
+
+      // The pay months list and the payables view follow the same rule.
+      const own = await money.payMonths(teacher.client, A.centerId);
+      expect(own.length).toBeGreaterThan(0);
+      expect(new Set(own.map((r) => r.teacher_id))).toEqual(new Set([A.teacherId]));
+      expect(
+        (await money.payMonths(owner.client, A.centerId)).some(
+          (r) => r.teacher_id === otherTeacherId,
+        ),
+      ).toBe(true);
+      for (const p of [assistant, front_desk, B.people.owner]) {
+        expect(await money.payMonths(p.client, A.centerId)).toEqual([]);
+        expect(await money.teacherPayables(p.client, A.centerId, [thisMonth])).toEqual([]);
+      }
+      expect(
+        new Set(
+          (await money.teacherPayables(teacher.client, A.centerId, [thisMonth])).map(
+            (r) => r.teacher_id,
+          ),
+        ),
+      ).toEqual(new Set([A.teacherId]));
+
+      // The owner's report: owner and accountant only.
+      for (const p of [owner, accountant]) {
+        const rows = await money.ownerReport(p.client, A.centerId, thisMonth);
+        expect(rows.find((r) => r.row_kind === "total")).toBeTruthy();
+      }
+      for (const p of [teacher, assistant, front_desk, B.people.owner])
+        await expect(money.ownerReport(p.client, A.centerId, thisMonth)).rejects.toThrow();
+
+      // The stored statements table: no reads outside the owner, the accountant and the teacher themselves.
+      for (const p of [assistant, front_desk, B.people.owner, B.people.teacher]) {
+        const r = await untyped(p)
+          .from("teacher_statements")
+          .select("id")
+          .eq("center_id", A.centerId);
+        expect(r.error !== null || (r.data ?? []).length === 0).toBe(true);
+      }
+      const mine = await untyped(teacher).from("teacher_statements").select("teacher_id");
+      expect((mine.data ?? []).every((r) => r.teacher_id === A.teacherId)).toBe(true);
+    }, 120_000);
+
+    it("approving locks the month: the stored statement and its month refuse every change; payouts are keyed and capped", async () => {
+      const { owner, accountant, teacher, assistant, front_desk } = A.people;
+      const last = new Date(Date.parse(`${thisMonth}T12:00:00Z`) - 15 * 86_400_000)
+        .toISOString()
+        .slice(0, 8)
+        .concat("01");
+      let months = await monthsOf(owner.client);
+      // First run: give last month activity (a bonus), so there is a month to approve.
+      if (!months.some((m) => m.status === "approved" || m.month < thisMonth)) {
+        await money.recordTeacherAdjustment(owner.client, {
+          key: crypto.randomUUID(),
+          centerId: A.centerId,
+          teacherId: A.teacherId,
+          month: last,
+          kind: "bonus",
+          amountPiastres: 5000,
+          reason: "Live suite: first statement",
+        });
+        months = await monthsOf(owner.client);
+      }
+      const target = months.filter((m) => m.status === "open" && m.month < thisMonth)[0];
+      if (target) {
+        // A bonus so the month has something to pay, then the approval: only the owner or accountant, only with the
+        // figures they saw, once.
+        await money.recordTeacherAdjustment(accountant.client, {
+          key: crypto.randomUUID(),
+          centerId: A.centerId,
+          teacherId: A.teacherId,
+          month: target.month,
+          kind: "bonus",
+          amountPiastres: 2500,
+          reason: "Live suite bonus",
+        });
+        const open = (await monthsOf(owner.client)).find((m) => m.month === target.month)!;
+        const due = num(open.due_piastres);
+        for (const p of [teacher, assistant, front_desk, B.people.owner])
+          await expect(
+            money.approveStatement(p.client, {
+              key: crypto.randomUUID(),
+              teacherId: A.teacherId,
+              month: target.month,
+              expectedDuePiastres: due,
+            }),
+          ).rejects.toThrow();
+        await expect(
+          money.approveStatement(owner.client, {
+            key: crypto.randomUUID(),
+            teacherId: A.teacherId,
+            month: target.month,
+            expectedDuePiastres: due + 1,
+          }),
+        ).rejects.toThrow("The statement changed since it was opened. Review it again.");
+        await expect(
+          money.approveStatement(owner.client, {
+            key: crypto.randomUUID(),
+            teacherId: A.teacherId,
+            month: thisMonth,
+            expectedDuePiastres: 0,
+          }),
+        ).rejects.toThrow("This month has not ended yet.");
+        const key = crypto.randomUUID();
+        const approve = () =>
+          money.approveStatement(accountant.client, {
+            key,
+            teacherId: A.teacherId,
+            month: target.month,
+            expectedDuePiastres: due,
+          });
+        // The same approval sent four times at once (a retry crossing its first attempt): saved once, and every one of
+        // them gets the saved statement.
+        const sent = await Promise.all([approve(), approve(), approve(), approve()]);
+        const approved = toStatement(sent[0]);
+        for (const s of sent) expect(toStatement(s).approvedAt).toBe(approved.approvedAt);
+        expect(approved.status).toBe("approved");
+        expect(approved.figures.due).toBe(due);
+        expect(approved.approvedByName).toBe(label("accountant", "A"));
+        expect(toStatement(await approve()).figures.due).toBe(due);
+
+        // Payouts for the approved month: keyed (a retry records nothing more) and never above what remains.
+        const remaining = approved.figures.remaining;
+        if (remaining > 0) {
+          const pkey = crypto.randomUUID();
+          const pay = () =>
+            money.recordTeacherPayout(owner.client, {
+              key: pkey,
+              centerId: A.centerId,
+              teacherId: A.teacherId,
+              kind: "payout",
+              amountPiastres: remaining,
+              method: "cash",
+              date: today,
+              month: target.month,
+            });
+          // The full amount four times at once, one key: one payout, never "more than what remains".
+          const paid = await Promise.all([pay(), pay(), pay(), pay()]);
+          expect(new Set(paid.map((p) => p.id))).toEqual(new Set([pkey]));
+        }
+        await expect(
+          money.recordTeacherPayout(owner.client, {
+            key: crypto.randomUUID(),
+            centerId: A.centerId,
+            teacherId: A.teacherId,
+            kind: "payout",
+            amountPiastres: 1,
+            method: "cash",
+            date: today,
+            month: target.month,
+          }),
+        ).rejects.toThrow("This is more than what remains for this month.");
+        const paid = (await monthsOf(owner.client)).find((m) => m.month === target.month)!;
+        expect(num(paid.remaining_piastres)).toBe(0);
+      }
+
+      // The latest approved month refuses every change; corrections go to the open month.
+      const locked = (await monthsOf(owner.client))
+        .filter((m) => m.status === "approved")
+        .sort((a, b) => b.month.localeCompare(a.month))[0];
+      expect(locked, "an approved month").toBeTruthy();
+      const before = must(
+        await untyped(owner)
+          .from("teacher_statements")
+          .select("id, due_piastres, lines")
+          .eq("teacher_id", A.teacherId)
+          .eq("month", locked!.month)
+          .single(),
+        "stored statement",
+      );
+      await expect(
+        money.approveStatement(owner.client, {
+          key: crypto.randomUUID(),
+          teacherId: A.teacherId,
+          month: locked!.month,
+          expectedDuePiastres: num(locked!.due_piastres),
+        }),
+      ).rejects.toThrow("This month is already approved.");
+      for (const kind of ["bonus", "deduction"] as const)
+        await expect(
+          money.recordTeacherAdjustment(owner.client, {
+            key: crypto.randomUUID(),
+            centerId: A.centerId,
+            teacherId: A.teacherId,
+            month: locked!.month,
+            kind,
+            amountPiastres: 100,
+            reason: "Live suite: late correction",
+          }),
+        ).rejects.toThrow("This month is approved; record it in the open month.");
+      for (const p of [owner, accountant]) {
+        const upd = await untyped(p)
+          .from("teacher_statements")
+          .update({ due_piastres: num(before.due_piastres) + 100 })
+          .eq("id", before.id)
+          .select("id");
+        expect(upd.error !== null || (upd.data ?? []).length === 0).toBe(true);
+        const del = await untyped(p)
+          .from("teacher_statements")
+          .delete()
+          .eq("id", before.id)
+          .select("id");
+        expect(del.error !== null || (del.data ?? []).length === 0).toBe(true);
+      }
+      const after = must(
+        await untyped(owner)
+          .from("teacher_statements")
+          .select("id, due_piastres, lines")
+          .eq("id", before.id)
+          .single(),
+        "stored statement after",
+      );
+      expect(after).toEqual(before);
+    }, 180_000);
+
+    it("advances: only the owner or accountant record them, keyed; reversed with a reason; front desk and assistants see no teacher pay", async () => {
+      const { owner, accountant, teacher, assistant, front_desk } = A.people;
+      const advance = (p: Person, key: string) =>
+        money.recordTeacherPayout(p.client, {
+          key,
+          centerId: A.centerId,
+          teacherId: A.teacherId,
+          kind: "advance",
+          amountPiastres: 1000,
+          method: "cash",
+          date: today,
+          reason: "Live suite advance",
+        });
+      for (const p of [teacher, assistant, front_desk, B.people.owner])
+        await expect(advance(p, crypto.randomUUID())).rejects.toThrow();
+      const key = crypto.randomUUID();
+      const [a1, a2] = await Promise.all([advance(accountant, key), advance(accountant, key)]);
+      expect(a2.id).toBe(a1.id);
+      const rkey = crypto.randomUUID();
+      const reverse = () =>
+        money.reverseEntry(owner.client, { key: rkey, entryId: a1.id, reason: "Live suite: undo" });
+      const r1 = await reverse();
+      expect((await reverse()).id).toBe(r1.id);
+
+      // Who sees teacher pay entries: owner, accountant, and the teacher their own; nobody else.
+      const window = { centerId: A.centerId, from: today, to: today };
+      for (const p of [owner, accountant, teacher]) {
+        const ids = (await money.teacherMoneyLines(p.client, window)).map((r) => r.id);
+        expect(ids).toEqual(expect.arrayContaining([a1.id, r1.id]));
+      }
+      for (const p of [assistant, front_desk, B.people.owner]) {
+        expect(await money.teacherMoneyLines(p.client, window)).toEqual([]);
+        const direct = await untyped(p)
+          .from("ledger_entries")
+          .select("id")
+          .eq("center_id", A.centerId)
+          .not("teacher_id", "is", null);
+        expect(direct.error !== null || (direct.data ?? []).length === 0).toBe(true);
+      }
+      const otherTeacherLines = await untyped(teacher)
+        .from("ledger_entries")
+        .select("teacher_id")
+        .not("teacher_id", "is", null);
+      expect((otherTeacherLines.data ?? []).every((r) => r.teacher_id === A.teacherId)).toBe(true);
+    }, 120_000);
+
+    it("four copies of one approval or payout at once save it once, and each gets the saved result", async () => {
+      // A new teacher each run (deactivated at the end), so there is always a month to approve.
+      const { owner, accountant } = A.people;
+      const stamp = new Date().toISOString().slice(0, 16).replace(/\D/g, "");
+      const teacherId = await writeTeacher(
+        owner.client,
+        saveTeacherInput.parse({
+          centerId: A.centerId,
+          branchId: A.branchId,
+          name: `Live teacher ${stamp} (parallel)`,
+          subject: "Physics",
+          phone: "01012345678",
+          model: { type: "per_session", amount: 15000 },
+        }),
+      );
+      const last = new Date(Date.parse(`${thisMonth}T12:00:00Z`) - 15 * 86_400_000)
+        .toISOString()
+        .slice(0, 8)
+        .concat("01");
+      await money.recordTeacherAdjustment(owner.client, {
+        key: crypto.randomUUID(),
+        centerId: A.centerId,
+        teacherId,
+        month: last,
+        kind: "bonus",
+        amountPiastres: 7500,
+        reason: "Live suite: parallel approval",
+      });
+      const key = crypto.randomUUID();
+      const approved = await Promise.all(
+        [owner, accountant, owner, accountant].map(async (p) =>
+          toStatement(
+            await money.approveStatement(p.client, {
+              key,
+              teacherId,
+              month: last,
+              expectedDuePiastres: 7500,
+            }),
+          ),
+        ),
+      );
+      for (const s of approved) {
+        expect(s.status).toBe("approved");
+        expect(s.figures.due).toBe(7500);
+        expect(s.approvedAt).toBe(approved[0]!.approvedAt);
+      }
+      // The full amount each time: the copies that wait find nothing remaining, and still get the saved payout.
+      const pkey = crypto.randomUUID();
+      const paid = await Promise.all(
+        [1, 2, 3, 4].map(() =>
+          money.recordTeacherPayout(owner.client, {
+            key: pkey,
+            centerId: A.centerId,
+            teacherId,
+            kind: "payout",
+            amountPiastres: 7500,
+            method: "cash",
+            date: today,
+            month: last,
+          }),
+        ),
+      );
+      expect(paid.map((p) => p.id)).toEqual([pkey, pkey, pkey, pkey]);
+      const row = (await money.payMonths(owner.client, A.centerId, teacherId)).find(
+        (m) => m.month === last,
+      )!;
+      expect([row.status, num(row.payouts_piastres), num(row.remaining_piastres)]).toEqual([
+        "approved",
+        7500,
+        0,
+      ]);
+
+      // Time away, through the owner's own edits: kept on return, with the leaving date.
+      const left = `${last.slice(0, 8)}10`;
+      const teachers = untyped(owner).from("teachers");
+      const gone = await teachers.update({ active: false, left_on: left }).eq("id", teacherId);
+      expect(gone.error).toBeNull();
+      const back = await untyped(owner)
+        .from("teachers")
+        .update({ active: true })
+        .eq("id", teacherId)
+        .select("left_on")
+        .single();
+      expect(back.data).toEqual({ left_on: null });
+      const away = await untyped(owner)
+        .from("teacher_leave_periods")
+        .select("left_on, returned_on, created_by")
+        .eq("teacher_id", teacherId);
+      expect(away.data).toEqual([{ left_on: left, returned_on: today, created_by: owner.userId }]);
+      const end = await untyped(owner)
+        .from("teachers")
+        .update({ active: false })
+        .eq("id", teacherId);
+      expect(end.error).toBeNull();
+    }, 120_000);
+
+    it("time away is written by the database only, and read by the owner, the accountant and the teacher", async () => {
+      const { owner, accountant, teacher, assistant, front_desk } = A.people;
+      for (const p of [owner, accountant, teacher]) {
+        const { error } = await untyped(p).from("teacher_leave_periods").select("id").limit(1);
+        expect(error).toBeNull();
+      }
+      for (const p of [assistant, front_desk, B.people.owner, B.people.teacher]) {
+        const r = await untyped(p)
+          .from("teacher_leave_periods")
+          .select("id")
+          .eq("center_id", A.centerId);
+        expect(r.error !== null || (r.data ?? []).length === 0).toBe(true);
+      }
+      const written = await untyped(owner).from("teacher_leave_periods").insert({
+        center_id: A.centerId,
+        teacher_id: A.teacherId,
+        left_on: today,
+        returned_on: today,
+      });
+      expect(written.error).not.toBeNull();
+      for (const fn of ["teacher_away", "class_month_teacher"]) {
+        const args =
+          fn === "teacher_away"
+            ? { p_teacher: A.teacherId, p_month: today }
+            : { p_class: A.classId, p_month: today };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { error } = await (owner.client as any).rpc(fn, args);
+        expect(error, `${fn} is not callable by clients`).not.toBeNull();
+      }
+    }, 60_000);
+
+    it("a teacher's week lists only their own sessions; other roles have no week", async () => {
+      const from = new Date(Date.parse(`${today}T12:00:00Z`) - 6 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const week = await money.teacherWeek(A.people.teacher.client, A.centerId, from);
+      expect((week["teacher"] as { id: string } | null)?.id).toBe(A.teacherId);
+      const sessions = (week["sessions"] ?? []) as { class_id: string }[];
+      expect(sessions.length).toBeGreaterThan(0);
+      expect(sessions.every((x) => x.class_id === A.classId)).toBe(true);
+      for (const p of [A.people.owner, A.people.assistant, A.people.front_desk, B.people.teacher]) {
+        const other = await money.teacherWeek(p.client, A.centerId, from).catch(() => null);
+        expect(other?.["teacher"] ?? null).toBeNull();
+        expect((other?.["sessions"] as unknown[] | undefined) ?? []).toEqual([]);
+      }
     }, 60_000);
   });
 

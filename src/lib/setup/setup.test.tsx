@@ -83,7 +83,7 @@ describe("first-day checklist", () => {
       for (const s of steps) expect(s.to === "/setup" || canOpen(role, s.to)).toBe(true);
     for (const role of ["owner", "accountant", "front_desk", "teacher", "assistant"] as const)
       expect(CHECKLIST[role].length).toBeGreaterThan(0);
-    expect(homeFor("teacher")).toBe("/attendance");
+    expect(homeFor("teacher")).toBe("/me");
   });
 });
 

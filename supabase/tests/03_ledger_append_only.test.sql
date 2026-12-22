@@ -71,9 +71,12 @@ insert into public.attendance (center_id, session_id, student_id, status) values
 
 insert into public.shifts (id, center_id, branch_id, opened_by) values
   ('cc000000-0000-4000-8000-000000000002', 'ca000000-0000-4000-8000-000000000000', 'ba000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000002');
+-- Payouts for an open month are history (step 7 needs an approved statement): load them as such.
+select set_config('markazly.history_load', 'on', true);
 insert into public.ledger_entries (center_id, type, teacher_id, branch_id, amount_piastres, method, payout_month) values
   ('ca000000-0000-4000-8000-000000000000', 'teacher_payout', 'ea000000-0000-4000-8000-000000000001', 'ba000000-0000-4000-8000-000000000001', 30000, 'cash', date_trunc('month', public.cairo_today())::date),
   ('ca000000-0000-4000-8000-000000000000', 'teacher_payout', 'ea000000-0000-4000-8000-000000000002', 'ba000000-0000-4000-8000-000000000001', 40000, 'cash', date_trunc('month', public.cairo_today())::date);
+select set_config('markazly.history_load', 'off', true);
 
 -- ---------------------------------------------------------------------------
 -- Through the API (owner of Center A): append only, corrections by reversal

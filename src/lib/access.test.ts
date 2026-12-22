@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { canOpen, homeFor, routeOf, usesPin, CONSOLE_ROUTES } from "./access";
+import { canOpen, canOpenInDemo, homeFor, routeOf, usesPin, CONSOLE_ROUTES } from "./access";
 
 describe("console access by role", () => {
-  it("owners open every screen; accountants every screen but members", () => {
+  it("owners open every screen; accountants every screen but members (a teacher's own page is the teacher's)", () => {
     for (const r of CONSOLE_ROUTES) {
-      expect(canOpen("owner", r)).toBe(true);
-      expect(canOpen("accountant", r)).toBe(r !== "/members");
+      expect(canOpen("owner", r)).toBe(r !== "/me");
+      expect(canOpen("accountant", r)).toBe(r !== "/members" && r !== "/me");
     }
+  });
+  it("teachers land on their own week and statements; only the demo shows that page to anyone else", () => {
+    expect(homeFor("teacher")).toBe("/me");
+    expect(canOpen("teacher", "/me")).toBe(true);
+    for (const role of ["owner", "accountant", "front_desk", "assistant"] as const) {
+      expect(canOpen(role, "/me")).toBe(false);
+      expect(canOpenInDemo(role, "/me")).toBe(true);
+    }
+    expect(canOpenInDemo("assistant", "/finance")).toBe(false);
   });
   it("only owners manage members", () => {
     for (const role of ["accountant", "front_desk", "teacher", "assistant"] as const)

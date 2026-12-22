@@ -93,7 +93,52 @@ export type JobInput =
       from: Mark;
       to: NonNullable<Mark>;
       reason: string;
+    }
+  /* Teacher pay (step 7). `teacherUuid` is the teacher's id; the name is for the row shown while saving. */
+  | {
+      kind: "teacherPayout";
+      teacherUuid: string;
+      teacherName: string;
+      payoutKind: "payout" | "advance";
+      amount: number;
+      method: Method;
+      date: string;
+      month?: string | undefined;
+      reference?: string | undefined;
+      reason?: string | undefined;
+    }
+  | {
+      kind: "teacherAdjustment";
+      teacherUuid: string;
+      teacherName: string;
+      adjustmentKind: "bonus" | "deduction";
+      month: string;
+      amount: number;
+      reason: string;
+    }
+  | {
+      kind: "approveStatement";
+      teacherUuid: string;
+      teacherName: string;
+      month: string;
+      /** The due amount the approver saw: the database refuses if it moved since. */
+      expectedDue: number;
+    }
+  | {
+      kind: "reverseTeacherEntry";
+      teacherUuid: string;
+      teacherName: string;
+      entryUuid: string;
+      entryCode: string;
+      amount: number;
+      reason: string;
     };
+
+/** Pay jobs, for the statement's "saving" rows. */
+export type PayJobInput = Extract<
+  JobInput,
+  { kind: "teacherPayout" | "teacherAdjustment" | "approveStatement" | "reverseTeacherEntry" }
+>;
 
 export type Job = {
   key: string;
@@ -180,6 +225,46 @@ async function run(centerId: string, job: Job) {
         }));
       return api.approveSession({ data: { key: job.key, sessionId } });
     }
+    case "teacherPayout":
+      return api.recordTeacherPayout({
+        data: {
+          key: job.key,
+          centerId,
+          teacherId: i.teacherUuid,
+          kind: i.payoutKind,
+          amountPiastres: i.amount,
+          method: DB_METHOD[i.method],
+          date: i.date,
+          month: i.month,
+          reference: i.reference,
+          reason: i.reason,
+        },
+      });
+    case "teacherAdjustment":
+      return api.recordTeacherAdjustment({
+        data: {
+          key: job.key,
+          centerId,
+          teacherId: i.teacherUuid,
+          month: i.month,
+          kind: i.adjustmentKind,
+          amountPiastres: i.amount,
+          reason: i.reason,
+        },
+      });
+    case "approveStatement":
+      return api.approveStatement({
+        data: {
+          key: job.key,
+          teacherId: i.teacherUuid,
+          month: i.month,
+          expectedDuePiastres: i.expectedDue,
+        },
+      });
+    case "reverseTeacherEntry":
+      return api.reverseEntry({
+        data: { key: job.key, entryId: i.entryUuid, reason: i.reason },
+      });
     case "amend":
       return api.amendAttendance({
         data: {
