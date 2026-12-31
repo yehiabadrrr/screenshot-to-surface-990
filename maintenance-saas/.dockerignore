@@ -1,0 +1,9 @@
+node_modules
+.next
+dist
+public/vendor
+test-results
+.env
+.env.*
+*.tsbuildinfo
+next-env.d.ts

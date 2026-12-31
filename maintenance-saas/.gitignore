@@ -1,0 +1,22 @@
+node_modules/
+.next/
+dist/
+next-env.d.ts
+public/vendor/
+# Secrets never go in git. `docker compose up` creates secrets/ on the server.
+secrets/
+.env
+.env.*
+!.env.example
+# Test output
+test-results/
+*.tsbuildinfo
+
+# Kept out of git because this repository is public: the founder's brief, and the demo made for the first
+# customer (the build and the tests do not use these files).
+PROMPT.md
+starter/demo/index.html
+starter/demo/app.js
+starter/demo/core.js
+starter/demo/settings.js
+starter/engine/settings.js

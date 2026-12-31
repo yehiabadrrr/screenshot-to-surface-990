@@ -1,0 +1,38 @@
+{
+  "name": "maintenance-saas",
+  "private": true,
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "node scripts/copy-vendor.cjs && next dev",
+    "build": "node scripts/copy-vendor.cjs && next build && node scripts/build-server.cjs",
+    "start": "next start",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test starter/engine/core.test.js && vitest run",
+    "test:engine": "node --test starter/engine/core.test.js",
+    "test:db": "docker run -d --rm --name maintenance-test-db -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=postgres postgres:18-alpine",
+    "test:ai-live": "vitest run --config vitest.live.config.mts",
+    "e2e": "node scripts/e2e.cjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
+    "@fontsource/alexandria": "6.0.2",
+    "@fontsource/noto-sans-arabic": "6.0.1",
+    "next": "16.5.3",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "5.1.2"
+  }
+}

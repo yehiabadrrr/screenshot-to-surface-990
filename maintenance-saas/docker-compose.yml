@@ -1,0 +1,124 @@
+# Everything on one server: `docker compose up --build`. The only outside service is the Claude API (and, from
+# stage 3, WhatsApp). The page answers on this computer only; a public address with HTTPS comes in stage 4.
+name: maintenance-saas
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: '3' }
+
+x-app: &app
+  image: maintenance-saas:local
+  init: true
+  logging: *logging
+
+services:
+  # Creates the passwords and the encryption key once, then stops.
+  setup:
+    <<: *app
+    build: .
+    user: '0:0'
+    network_mode: none
+    command: [node, scripts/setup-secrets.cjs]
+    volumes:
+      - secrets-owner:/run/owner-secrets
+      - secrets-app:/run/app-secrets
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD_FILE: /run/owner-secrets/db_owner_password
+    # Never write statements or their values to the database's log (privacy rule 6).
+    command:
+      - postgres
+      - -c
+      - log_statement=none
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
+    volumes:
+      - db:/var/lib/postgresql
+      - secrets-owner:/run/owner-secrets:ro
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, app]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  # Brings the database up to date, then stops.
+  migrate:
+    <<: *app
+    pull_policy: never
+    command: [node, dist/migrate.js]
+    environment:
+      DB_HOST: db
+      DB_OWNER_PASSWORD_FILE: /run/owner-secrets/db_owner_password
+      DB_PASSWORD_FILE: /run/app-secrets/db_password
+    volumes:
+      - secrets-owner:/run/owner-secrets:ro
+      - secrets-app:/run/app-secrets:ro
+    depends_on:
+      db: { condition: service_healthy }
+
+  web:
+    <<: *app
+    pull_policy: never
+    restart: unless-stopped
+    command: [node, server.js]
+    ports:
+      - 127.0.0.1:3000:3000
+    environment:
+      DB_HOST: db
+      DB_PASSWORD_FILE: /run/app-secrets/db_password
+      MASTER_KEY_FILE: /run/app-secrets/master_key
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      PRODUCT_NAME: ${PRODUCT_NAME:-}
+    volumes:
+      - secrets-app:/run/app-secrets:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    pull_policy: never
+    restart: unless-stopped
+    command: [node, dist/worker.js]
+    environment:
+      DB_HOST: db
+      DB_PASSWORD_FILE: /run/app-secrets/db_password
+      MASTER_KEY_FILE: /run/app-secrets/master_key
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      PRODUCT_NAME: ${PRODUCT_NAME:-}
+    volumes:
+      - secrets-app:/run/app-secrets:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # `docker compose run --rm invite` creates a company and prints its one-time sign-up link.
+  invite:
+    <<: *app
+    pull_policy: never
+    profiles: [tools]
+    command: [node, dist/invite.js]
+    environment:
+      DB_HOST: db
+      DB_OWNER_PASSWORD_FILE: /run/owner-secrets/db_owner_password
+      MASTER_KEY_FILE: /run/app-secrets/master_key
+      APP_URL: ${APP_URL:-http://localhost:3000}
+    volumes:
+      - secrets-owner:/run/owner-secrets:ro
+      - secrets-app:/run/app-secrets:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  db:
+  secrets-owner:
+  secrets-app:
