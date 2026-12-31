@@ -54,7 +54,7 @@ and do not let its tooling touch this folder.
 - Short, warm, natural Egyptian Arabic. If asked whether it is a person, it says it is the company's automatic
   assistant.
 
-## WhatsApp (stage 3)
+## WhatsApp (stage 4)
 
 - Meta's WhatsApp Cloud API directly. Read the current docs first; keep the Graph API version in one constant.
 - First messages, and anything more than 24 hours after the customer last wrote, need an approved template.
@@ -70,8 +70,9 @@ No `if industry ===` anywhere. A test adds an invented industry using settings o
 
 ## How to work
 
-- Four stages (see `PLAN.md`). After each: run all tests, use the app in a browser at phone size, commit,
-  stop, and tell the founder what to try.
+- Four stages, in this order (see `PLAN.md`): works in the simulator, runs by itself, live server with HTTPS
+  and backups, real WhatsApp. After each: run all tests, use the app in a browser at phone size, commit, stop,
+  and tell the founder what to try.
 - Ask before anything that costs money, sends a real message, or deletes data.
 - If something is not finished or not tested, say so plainly. Never show fake numbers, fake customers or fake
   success messages outside test mode.
